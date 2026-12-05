@@ -1,0 +1,35 @@
+FROM pytorch/pytorch:2.10.0-cuda13.0-cudnn9-runtime@sha256:1f57418aedd9a4d0d3a59646619e1d4f82cacc33817247cead4f749e1f452d4b
+
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_BREAK_SYSTEM_PACKAGES=1 \
+    COMFYUI_ROOT=/opt/ComfyUI COMFYUI_MODEL_DIR=/opt/ComfyUI/models \
+    MINIMAX_H3_RUNTIME_VARIANT=pih3-15-dwd-cu130 MODEL_VERIFY=sha256
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      aria2 ca-certificates curl ffmpeg gcc git libgl1 libglib2.0-0 tini \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements/huggingface.txt /opt/minimax-h3/requirements/huggingface.txt
+RUN set -eux; pinned_checkout() { \
+      git init -q "$2"; git -C "$2" fetch -q --depth 1 "$1" "$3"; \
+      git -C "$2" checkout -q --detach FETCH_HEAD; \
+      test "$(git -C "$2" rev-parse HEAD)" = "$3"; \
+    }; \
+    pinned_checkout https://github.com/Comfy-Org/ComfyUI.git /opt/ComfyUI a277b5bf213e8a44fa34817b7770b54f86ef4cea; \
+    pinned_checkout https://github.com/Lakonik/ComfyUI-piFlow.git /opt/ComfyUI/custom_nodes/piFlow f259c78d494b16536626617104383ec0d88c0960; \
+    pinned_checkout https://github.com/kijai/ComfyUI-SolAttn_triton.git /opt/ComfyUI/custom_nodes/SolAttn 26d816ebd4f1e43a2c6e4d4759be3137f10a7a73; \
+    python -m pip uninstall -y spin; \
+    python -m pip install --no-cache-dir -r /opt/ComfyUI/requirements.txt \
+      -r /opt/minimax-h3/requirements/huggingface.txt "triton==3.6.0"; \
+    python -m pip check; \
+    python -c 'import torch; assert torch.__version__.split("+")[0] == "2.10.0"; assert torch.version.cuda.startswith("13.")'
+
+COPY scripts/prepare_pih3.py scripts/check_pih3.py scripts/entrypoint_pih3.sh scripts/download_models.sh scripts/verify_models.py scripts/preflight.py /opt/minimax-h3/scripts/
+COPY manifests/pih3_15.json /opt/minimax-h3/manifests/
+RUN chmod +x /opt/minimax-h3/scripts/*.sh \
+    && ACCEPT_MINIMAX_H3_LICENSE=1 MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY=1 \
+       PIH3_ENTRYPOINT_SMOKE=1 /opt/minimax-h3/scripts/entrypoint_pih3.sh
+
+EXPOSE 8188
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30m --retries=4 \
+  CMD curl -fsS http://127.0.0.1:8188/system_stats >/dev/null || exit 1
+ENTRYPOINT ["/usr/bin/tini", "--", "/opt/minimax-h3/scripts/entrypoint_pih3.sh"]

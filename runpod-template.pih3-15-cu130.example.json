@@ -1,0 +1,15 @@
+{
+  "name": "MiniMax H3 pi-H3 1.5 4-step DWD",
+  "imageName": "ghcr.io/grawthings-beep/minimax-h3-i2v:pih3-15-dwd-cu130",
+  "containerDiskInGb": 150,
+  "volumeInGb": 0,
+  "ports": [
+    "8188/http"
+  ],
+  "env": {
+    "ACCEPT_MINIMAX_H3_LICENSE": "0",
+    "MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY": "0",
+    "MINIMAX_H3_SEPARATE_LICENSE": "0",
+    "COMFYUI_ARGS": "--lowvram --vram-headroom 2 --disable-fast-disk"
+  }
+}
