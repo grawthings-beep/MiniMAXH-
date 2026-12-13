@@ -76,17 +76,20 @@ def inspect_source(path, requested):
     return Source(path, before, width, height, frames, n, a is not None, offset, v)
 
 
-def read_tail(src, width, height):
+def read_video(src, width, height, *, count, end):
     # Seek on a whole second of the 24 Hz output grid. Only N scaled frames
     # cross the pipe; even an hour-long movie does not become a tensor.
-    start = (src.frames - src.overlap) // FPS
-    skip = src.frames - src.overlap - start * FPS
+    start, skip = divmod(end - count, FPS)
     vf = (f"fps={FPS},trim=start_frame={skip},scale={width}:{height}:flags=bicubic")
     raw = run(FF + ["-ss", str(start), "-i", str(src.path), "-map", "0:v:0", "-vf", vf,
-                    "-frames:v", str(src.overlap), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
-    if len(raw) != src.overlap * height * width * 3:
+                    "-frames:v", str(count), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+    if len(raw) != count * height * width * 3:
         raise RuntimeError("末尾フレーム数が一致しません。固定24fpsのMP4を指定してください。")
-    images = np.frombuffer(raw, np.uint8).reshape(src.overlap, height, width, 3)
+    return np.frombuffer(raw, np.uint8).reshape(count, height, width, 3)
+
+
+def read_tail(src, width, height):
+    images = read_video(src, width, height, count=src.overlap, end=src.frames)
     audio = None
     if src.has_audio and src.overlap > 1:
         samples = src.overlap * SPF
@@ -102,7 +105,30 @@ def read_tail(src, width, height):
     return images, audio
 
 
-def encode_new(path, frames, src):
+def prepare_seam(src, frames, mode):
+    from .seam import analyze, midpoint, rgb
+    h, w = frames.shape[1:3]
+    scale = min(1, 384/max(w, h))
+    old = read_video(src, max(2, round(w*scale)), max(2, round(h*scale)),
+                     count=src.overlap, end=src.frames)
+    # Never swap an upscaled source's last shots for a low-res reconstruction.
+    plan = analyze(old, frames, strong=mode == "STRONG",
+                   allow_earlier=w >= src.width and h >= src.height)
+    first = None
+    if plan.bridge:
+        end = src.frames - src.overlap + plan.cut
+        left = read_video(src, w, h, count=1, end=end)[0]
+        original = plan.correct(rgb(frames[plan.cut]), 0)
+        right = plan.correct(rgb(frames[plan.cut + 1]), 1)
+        first = midpoint(left, original, right)
+        plan.bridge = first is not original
+    print(f"[FoxHunter] seam={mode} cut={plan.cut}/{src.overlap} "
+          f"offset={plan.offset.round(2).tolist()} rgb={plan.color.tolist()} "
+          f"interpolated={int(plan.bridge)}")
+    return plan, first
+
+
+def encode_new(path, frames, src, plan=None, first=None):
     # Stream one frame at a time; FFmpeg, not torch, restores output dimensions.
     h, w = frames.shape[1:3]
     cmd = FF + ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{w}x{h}",
@@ -111,11 +137,13 @@ def encode_new(path, frames, src):
     with tempfile.TemporaryFile() as log, subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log) as proc:
         try:
             with proc.stdin:
-                for frame in frames:
+                for i, frame in enumerate(frames):
                     if hasattr(frame, "detach"):
-                        frame = frame.detach().float().cpu().numpy()
-                    rgb = np.rint(np.clip(frame[..., :3], 0, 1) * 255).astype(np.uint8)
-                    proc.stdin.write(rgb.tobytes())
+                        frame = frame.detach().cpu().float().numpy()
+                    pixels = np.rint(np.clip(frame[..., :3], 0, 1) * 255).astype(np.uint8)
+                    if plan is not None:
+                        pixels = first if i == 0 and first is not None else plan.correct(pixels, i)
+                    proc.stdin.write(pixels.tobytes())
         except BrokenPipeError:
             pass
         if proc.wait():
@@ -132,7 +160,7 @@ def can_copy(src, new):
             and Fraction(v["r_frame_rate"]) == Fraction(v["avg_frame_rate"]) == FPS)
 
 
-def join(src, images, pcm, sample_rate, target):
+def join(src, images, pcm, sample_rate, target, seam_mode="OFF"):
     """Write an atomic MP4. images and stereo pcm include the guide at t=0."""
     if stamp(src.path) != src.stamp:
         raise RuntimeError("元動画が変更されました。選び直して実行してください。")
@@ -142,10 +170,17 @@ def join(src, images, pcm, sample_rate, target):
     target = Path(target)
     if target.exists():
         raise FileExistsError(target)
+    if seam_mode not in ("OFF", "AUTO", "STRONG"):
+        raise ValueError("Invalid seam mode")
+    plan, first = (None, None) if seam_mode == "OFF" else prepare_seam(src, images, seam_mode)
+    cut_index = src.overlap if plan is None else plan.cut
+    # Only the video cut moves. Keep source audio through the full original
+    # duration, including silent sources; both tracks stay on the same grid.
+    keep = src.frames - (src.overlap - cut_index)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".extend-") as scratch:
         tmp = Path(scratch)
         tail = tmp / "next.mp4"
-        encode_new(tail, images[src.overlap:], src)
+        encode_new(tail, images[cut_index:], src, plan, first)
         new, _ = probe(tail)
         copy = can_copy(src, new)
         # Both video-only tracks have exactly the same time base. Do not use
@@ -154,8 +189,8 @@ def join(src, images, pcm, sample_rate, target):
                       ["-vf", f"fps={FPS},setsar=1", *ENCODE])
         head = tmp / "head.mp4"
         run(FF + ["-i", str(src.path), "-map", "0:v:0", "-an", "-map_metadata", "-1",
-                  *video_args, str(head)])
-        if probe(head)[0].get("nb_frames") != str(src.frames):
+                  *video_args, "-frames:v", str(keep), str(head)])
+        if probe(head)[0].get("nb_frames") != str(keep):
             raise RuntimeError("元動画の実フレーム数が不一致です。固定24fpsのMP4を使用してください。")
         listing = tmp / "join.txt"
         listing.write_text("file head.mp4\nfile next.mp4\n", encoding="ascii")
@@ -200,7 +235,7 @@ class FoxHunterVideoTail:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"video": ("VIDEO",), "frames": ("INT", {"default": 22, "min": 1, "max": 56}),
-                             "megapixels": ("FLOAT", {"default": 0.5, "min": 0.1, "max": 2.0})}}
+                             "megapixels": ("FLOAT", {"default": 0.6, "min": 0.1, "max": 2.0})}}
 
     def extract(self, video, frames, megapixels):
         import torch
@@ -224,9 +259,10 @@ class FoxHunterAppendVideo:
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {"source": ("FOX_SOURCE",), "images": ("IMAGE",), "audio": ("AUDIO",)}}
+        return {"required": {"source": ("FOX_SOURCE",), "images": ("IMAGE",), "audio": ("AUDIO",)},
+                "optional": {"seam_mode": (["OFF", "AUTO", "STRONG"], {"default": "OFF"})}}
 
-    def save(self, source, images, audio):
+    def save(self, source, images, audio, seam_mode="OFF"):
         import folder_paths
         directory, name, counter, subfolder, _ = folder_paths.get_save_image_path(
             "FoxHunter/Extend", folder_paths.get_output_directory(), source.width, source.height)
@@ -234,6 +270,6 @@ class FoxHunterAppendVideo:
         pcm = audio["waveform"][0].detach().float().cpu().numpy().T
         if pcm.shape[1] == 1:
             pcm = np.repeat(pcm, 2, axis=1)
-        join(source, images, pcm, audio["sample_rate"], Path(directory) / filename)
+        join(source, images, pcm, audio["sample_rate"], Path(directory) / filename, seam_mode)
         return {"ui": {"images": [{"filename": filename, "subfolder": subfolder, "type": "output"}],
                        "animated": (True,)}, "result": ()}

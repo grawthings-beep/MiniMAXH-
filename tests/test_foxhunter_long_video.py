@@ -9,7 +9,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "custom_nodes"))
-from foxhunter_compat.extend import FF, RATE, SPF, inspect_source, join, probe, read_tail, run
+from foxhunter_compat.extend import FF, RATE, SPF, inspect_source, join, prepare_seam, probe, read_tail, run
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
@@ -84,3 +84,28 @@ class LongVideo(unittest.TestCase):
             f.write(b"changed")
         with self.assertRaisesRegex(RuntimeError, "変更"):
             join(src, None, None, RATE, self.root/"out.mp4")
+
+    def test_cpu_seam_preserves_length_and_audio_even_with_earlier_cut(self):
+        self.source(2, audio=False)
+        src = inspect_source(self.path, 22)
+        for mode in ("AUTO", "STRONG"):
+            old, _ = read_tail(src, 96, 64)
+            frames = np.concatenate([old, np.repeat(old[-1:], 24, axis=0)]).astype(np.float32)/255
+            for i in range(18, len(frames)):
+                frames[i] = np.minimum(1, frames[i] + min(i-17, 5)*0.017)
+            plan, _ = prepare_seam(src, frames, mode)
+            self.assertLess(plan.cut, 22)
+            target = self.root / f"{mode}.mp4"
+            pcm = np.zeros((46*SPF, 2), np.float32)
+            pcm[23*SPF:23*SPF+480] = 0.6
+            copied = join(src, frames, pcm, RATE, target, seam_mode=mode)
+            self.assertEqual(copied, mode == "STRONG")
+            expected = src.frames + 24
+            data = run(FF + ["-i", str(target), "-map", "0:a:0", "-ac", "1", "-f", "f32le", "-"])
+            samples = np.frombuffer(data, "<f4")
+            # The second extension must preserve the first marker too.
+            for boundary in {48, src.frames}:
+                onset = np.flatnonzero(samples[boundary*SPF:] > 0.3)[0]
+                self.assertAlmostEqual(onset, SPF, delta=10)
+            src = inspect_source(target, 22)
+            self.assertEqual(src.frames, expected)

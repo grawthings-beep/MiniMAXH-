@@ -16,7 +16,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install lightweight unit-test dependency
-        run: python -m pip install "numpy==2.2.6" pytest "aiohttp>=3.11,<4"
+        run: python -m pip install "numpy==2.2.6" "opencv-python-headless==4.12.0.88" pytest "aiohttp>=3.11,<4"
+      - name: Enable real FoxHunter MP4 seam tests
+        run: command -v ffmpeg && command -v ffprobe || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
       - name: Verify Hugging Face dependency compatibility and tokenizer import
         run: |
           python -m pip install -r requirements/huggingface.txt

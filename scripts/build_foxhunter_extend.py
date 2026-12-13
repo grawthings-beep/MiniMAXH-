@@ -73,14 +73,15 @@ def build():
 
     column("01   /   前の動画（長尺対応）", 540, "#287962")
     add(1, "LoadVideo", "① 前の MP4  ·  20秒以上もここに入れる", 800, [], ["VIDEO"])
-    add(15, "FoxHunterVideoTail", "② 引継ぎ枚数  /  生成解像度（MP）", 178, [22, 0.5],
+    add(15, "FoxHunterVideoTail", "② 引継ぎ枚数  /  生成解像度（MP）", 178, [22, 0.6],
         ["source:FOX_SOURCE", "guide:IMAGE", "guide_audio:AUDIO", "overlap:INT"], ["video:VIDEO"])
     wire(1, 15, "video")
     add(2, "MarkdownNote", "長尺の使い方", 248, [
         "### 動画は左上の Load Video だけに入れます。\\n"
         "frames＝末尾の引継ぎ枚数（1 / 5 / 22 / 39 / 56）。1は最終画のみ。\\n"
         "megapixels＝生成時の解像度上限。完成動画は元の縦横サイズ・24 fps。\\n\\n"
-        "重複分は自動除去、音は20msクロスフェード。次回は完成MP4を左上に入れ直します。"])
+        "重複分は自動除去、音は20msクロスフェード。次回は完成MP4を左上に入れ直します。\n"
+        "右端 08 の seam_mode で継ぎ目補正を切り替えます（既定 AUTO）。"])
     column("02   /   任意の元絵と尺", 620, "#287962")
     add(3, "MiniMaxH3MediaLoader", "③ キャラ元絵だけ  ·  動画は入れない", 570,
         ["[]", None, None, ""], ["references:H3_REFS"])
@@ -161,13 +162,19 @@ def build():
         add(key, kind, typ + " Decode", 91, [], [typ], ["samples:LATENT", "vae:VAE"])
         wire(41, key, "samples")
         wire(vae, key, "vae")
-    column("08   /   完成動画", 540, "#287962")
-    add(52, "FoxHunterAppendVideo", "全編 ＋ 続き  ·  MP4  ·  24 fps", 960, [],
+    column("08   /   継ぎ目補正と完成動画", 540, "#287962")
+    add(53, "MarkdownNote", "継ぎ目の設定  ·  CPU処理", 222, [
+        "### seam_mode\n"
+        "**AUTO**：重複区間を比較。必要に応じて接続位置・位置ずれ・色を補正。\n\n"
+        "**STRONG**：大きく跳ねる場合は境界の1枚の補間も試す。\n\n"
+        "**OFF**：従来どおり元動画を最後まで使用。補正なし。\n\n"
+        "映像の一致度が低い場合は補正を見送ります。尺はどのモードでも同じ。"])
+    add(52, "FoxHunterAppendVideo", "継ぎ目補正  ·  全編 ＋ 続き  ·  MP4  ·  24 fps", 960, ["AUTO"],
         inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO"])
     wire(15, 52, "source")
     wire(42, 52, "images")
     wire(43, 52, "audio")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=1, version=0.4,
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=2, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

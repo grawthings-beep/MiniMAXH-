@@ -24,7 +24,8 @@ try:
         "3": {"class_type": "FoxHunterVideoTail",
               "inputs": {"video": ["1", 0], "frames": 56, "megapixels": 0.5}},
         "4": {"class_type": "FoxHunterAppendVideo",
-              "inputs": {"source": ["2", 0], "images": ["3", 1], "audio": ["3", 2]}},
+              "inputs": {"source": ["2", 0], "images": ["3", 1], "audio": ["3", 2],
+                         "seam_mode": "STRONG"}},
         # Exercise 02 file input, temporal padding, output trim and real audio mux.
         "5": {"class_type": "FoxHunterSwapClip",
               "inputs": {"video": ["1", 0], "start_seconds": 1.5, "duration_seconds": 5.0, "megapixels": 0.3}},
