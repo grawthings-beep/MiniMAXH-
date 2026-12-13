@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 
 from download_lora import inspect_safetensors
 from verify_models import verify_one
+from foxhunter_profiles import LIPS
 
 
 def validate_asset(asset: dict) -> None:
@@ -57,15 +58,17 @@ def download(asset: dict, root: Path, token: str, retries: int) -> None:
         print(f"[foxhunter-hf] {destination.name} already verified", flush=True)
         return
     if not token or any(ord(c) < 32 for c in token):
-        raise ValueError("HF_TOKEN with access to uwgm/illustrious is required")
+        raise ValueError("HF_TOKEN with access to the selected HF repository is required")
 
     from huggingface_hub import HfApi, hf_hub_download
 
     for attempt in range(1, retries + 1):
         try:
-            revision = HfApi(token=token).model_info(
-                asset["source_repo_id"], revision=asset["source_revision"], token=token
-            ).sha
+            revision = asset["source_revision"]
+            if not re.fullmatch("[0-9a-f]{40}", revision):
+                revision = HfApi(token=token).model_info(
+                    asset["source_repo_id"], revision=revision, token=token
+                ).sha
             print(f"[foxhunter-hf] {destination.name}: attempt {attempt}/{retries}, revision {revision}", flush=True)
             cached = hf_hub_download(
                 repo_id=asset["source_repo_id"], filename=asset["source_path"],
@@ -87,6 +90,33 @@ def download(asset: dict, root: Path, token: str, retries: int) -> None:
             time.sleep(3 * attempt)
 
 
+def download_lips(root, token, retries, mode):
+    """Resolve main once on the Pod, then verify the exact LFS object from that commit."""
+    if mode == "0":
+        return
+    if mode not in ("auto", "1"):
+        raise ValueError("H3_LICKING_LIPS must be auto, 1 or 0")
+    try:
+        if not token:
+            raise ValueError("HF_TOKEN missing")
+        from huggingface_hub import get_hf_file_metadata, hf_hub_url
+
+        repo = "uwgm/nikke-civitai-backup"
+        name = Path(LIPS).name
+        metadata = get_hf_file_metadata(hf_hub_url(repo, name, revision="main"), token=token)
+        if not re.fullmatch("[0-9a-f]{40}", metadata.commit_hash or ""):
+            raise ValueError("Missing HF commit")
+        asset = dict(path="loras/" + LIPS, source_path=name, source_repo_id=repo,
+                     source_revision=metadata.commit_hash, size=metadata.size, sha256=metadata.etag)
+        validate_asset(asset)
+        download(asset, root, token, retries)
+    except Exception:
+        message = "LickingLips unavailable: check HF_TOKEN access to uwgm/nikke-civitai-backup and file integrity"
+        if mode == "1" or (root / "loras" / LIPS).exists():
+            raise RuntimeError(message) from None
+        print(f"[foxhunter-hf] {message}; continuing without the optional LoRA", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True, type=Path)
@@ -94,10 +124,11 @@ def main() -> None:
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     assets = [item for item in manifest["files"] if item.get("auth") == "hf"]
-    if len(assets) != 1:
-        raise ValueError("FoxHunter requires exactly one private HF LoRA")
-    download(assets[0], args.root, os.environ.get("HF_TOKEN", "").strip(),
-             max(1, int(os.environ.get("DOWNLOAD_RETRIES", "3"))))
+    token = os.environ.get("HF_TOKEN", "").strip()
+    retries = max(1, int(os.environ.get("DOWNLOAD_RETRIES", "3")))
+    for item in assets:
+        download(item, args.root, token, retries)
+    download_lips(args.root, token, retries, os.environ.get("H3_LICKING_LIPS", "auto"))
 
 
 if __name__ == "__main__":

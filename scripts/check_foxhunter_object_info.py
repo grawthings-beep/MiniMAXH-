@@ -9,6 +9,7 @@ from pathlib import Path
 
 from verify_foxhunter import REQUIRED_CUSTOM_TYPES
 from build_foxhunter_extend import build as build_extend
+from build_foxhunter_swap import build as build_swap
 
 
 def main() -> None:
@@ -21,6 +22,7 @@ def main() -> None:
     subgraph_ids = {graph["id"] for graph in workflow["definitions"]["subgraphs"]}
     needed = {node["type"] for node in workflow["nodes"]}
     needed.update(node["type"] for node in build_extend()["nodes"])
+    needed.update(node["type"] for node in build_swap(with_lips=True)["nodes"])
     for graph in workflow["definitions"]["subgraphs"]:
         needed.update(node["type"] for node in graph["nodes"])
     needed -= subgraph_ids | {"MarkdownNote", "Note"}

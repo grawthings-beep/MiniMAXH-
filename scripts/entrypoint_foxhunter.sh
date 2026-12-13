@@ -31,13 +31,28 @@ done
 command -v ffmpeg >/dev/null
 command -v ffprobe >/dev/null
 test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/extend.py"
+test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/swap.py"
 mkdir -p "${MODEL_DIR}" "${COMFYUI_ROOT}/input" "${COMFYUI_ROOT}/output" \
   "${COMFYUI_ROOT}/temp" "${COMFYUI_ROOT}/user/default/workflows"
 python "${ROOT}/scripts/verify_foxhunter.py" --workflow "${WORKFLOW}" --manifest "${MANIFEST}"
-cp -f "${WORKFLOW}" "${COMFYUI_ROOT}/user/default/workflows/00_FoxFur_Seed_Hunter_v3.json"
-python "${ROOT}/scripts/build_foxhunter_extend.py" --output-dir "${COMFYUI_ROOT}/user/default/workflows"
+MODE="${H3_FOXHUNTER_MODE:-all}"
+WF_DIR="${COMFYUI_ROOT}/user/default/workflows"
+MANIFEST="$(mktemp /tmp/foxhunter-selected.XXXXXXXX)"
+trap 'rm -f -- "${MANIFEST}"' EXIT
+python "${ROOT}/scripts/foxhunter_profiles.py" --mode "${MODE}" --output "${MANIFEST}"
+
+install_workflows() {
+  if [[ "${MODE}" != "swap" ]]; then
+    cp -f "${WORKFLOW}" "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
+    python "${ROOT}/scripts/build_foxhunter_extend.py" --output-dir "${WF_DIR}"
+  fi
+  if [[ "${MODE}" != "base" ]]; then
+    python "${ROOT}/scripts/build_foxhunter_swap.py" --output-dir "${WF_DIR}" --models "${MODEL_DIR}"
+  fi
+}
 
 if [[ "${MINIMAX_H3_ENTRYPOINT_SMOKE:-0}" == "1" ]]; then
+  install_workflows
   echo "[smoke] FoxFur entrypoint contract passed; no model download started"
   exit 0
 fi
@@ -49,14 +64,19 @@ if [[ "${REQUIRE_COMFY_KITCHEN_CUDA:-0}" == "1" ]]; then
 fi
 python "${ROOT}/scripts/preflight.py" "${PREFLIGHT[@]}"
 python "${ROOT}/scripts/download_foxhunter_models.py" --manifest "${MANIFEST}" --root "${MODEL_DIR}"
-python "${ROOT}/scripts/extract_foxhunter_rife.py" \
-  --archive "${MODEL_DIR}/rife/RIFEv4.26_0921.zip" \
-  --target "${MODEL_DIR}/rife/flownet.pkl"
+if [[ "${MODE}" != "swap" ]]; then
+  python "${ROOT}/scripts/extract_foxhunter_rife.py" \
+    --archive "${MODEL_DIR}/rife/RIFEv4.26_0921.zip" \
+    --target "${MODEL_DIR}/rife/flownet.pkl"
+fi
+install_workflows
+rm -f -- "${MANIFEST}"
+trap - EXIT
 
 read -r -a EXTRA_ARGS <<< "${COMFYUI_ARGS:---lowvram --vram-headroom 2}"
 if [[ " ${EXTRA_ARGS[*]} " != *" --fast-disk "* && " ${EXTRA_ARGS[*]} " != *" --disable-fast-disk "* ]]; then
   EXTRA_ARGS+=(--disable-fast-disk)
 fi
 cd "${COMFYUI_ROOT}"
-echo "[foxhunter] setup ${SECONDS}s; starting ComfyUI at :${COMFYUI_PORT:-8188}; 00 Seed Hunter / 01 Extend"
+echo "[foxhunter] setup ${SECONDS}s; starting ComfyUI at :${COMFYUI_PORT:-8188}; workflows=${MODE}"
 exec python main.py --listen 0.0.0.0 --port "${COMFYUI_PORT:-8188}" "${EXTRA_ARGS[@]}"

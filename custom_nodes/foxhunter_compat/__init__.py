@@ -4,6 +4,7 @@ This avoids installing the entire Easy-Use pack (and its unrelated diffusion
 dependencies) into the isolated FoxFur container.
 """
 from .extend import FoxHunterAppendVideo, FoxHunterVideoTail
+from .swap import FoxHunterSwapClip, FoxHunterSwapPrompt
 
 class FoxEasySeed:
     @classmethod
@@ -44,6 +45,8 @@ class FoxEasyIfElse:
 
 
 NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
+                       "FoxHunterSwapClip": FoxHunterSwapClip,
+                       "FoxHunterSwapPrompt": FoxHunterSwapPrompt,
                        "FoxHunterVideoTail": FoxHunterVideoTail,
                        "FoxHunterAppendVideo": FoxHunterAppendVideo}
 NODE_DISPLAY_NAME_MAPPINGS = {

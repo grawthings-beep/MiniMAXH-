@@ -38,22 +38,22 @@ def main() -> None:
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     private_assets = [item for item in manifest["files"] if item.get("auth") == "hf"]
-    if len(private_assets) != 1:
-        raise ValueError("FoxHunter requires exactly one private HF LoRA")
-    private_asset = private_assets[0]
+    if os.environ.get("H3_LICKING_LIPS", "auto") not in ("auto", "1", "0"):
+        raise ValueError("H3_LICKING_LIPS must be auto, 1 or 0")
     token = os.environ.get("HF_TOKEN", "").strip()
-    if not token:
+    if not token and private_assets:
         raise ValueError("HF_TOKEN with access to uwgm/illustrious is required")
     # Fail before starting the large public downloads when the private mirror
     # cannot be read by this Pod's token.
     from huggingface_hub import HfApi
 
     try:
-        info = HfApi(token=token).model_info(
-            private_asset["source_repo_id"], revision=private_asset["source_revision"], token=token
-        )
-        if private_asset["source_path"] not in {item.rfilename for item in info.siblings or []}:
-            raise ValueError("LoRA file missing")
+        for private_asset in private_assets:
+            info = HfApi(token=token).model_info(
+                private_asset["source_repo_id"], revision=private_asset["source_revision"], token=token
+            )
+            if private_asset["source_path"] not in {item.rfilename for item in info.siblings or []}:
+                raise ValueError("LoRA file missing")
     except Exception:
         raise RuntimeError(
             "HF_TOKEN cannot read the requested private LoRA in uwgm/illustrious; "

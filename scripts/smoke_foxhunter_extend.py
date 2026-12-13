@@ -25,6 +25,16 @@ try:
               "inputs": {"video": ["1", 0], "frames": 56, "megapixels": 0.5}},
         "4": {"class_type": "FoxHunterAppendVideo",
               "inputs": {"source": ["2", 0], "images": ["3", 1], "audio": ["3", 2]}},
+        # Exercise 02 file input, temporal padding, output trim and real audio mux.
+        "5": {"class_type": "FoxHunterSwapClip",
+              "inputs": {"video": ["1", 0], "start_seconds": 1.5, "duration_seconds": 5.0, "megapixels": 0.3}},
+        "6": {"class_type": "ImageFromBatch",
+              "inputs": {"image": ["5", 0], "batch_index": 0, "length": ["5", 5]}},
+        "7": {"class_type": "VHS_VideoCombine",
+              "inputs": {"images": ["6", 0], "audio": ["5", 1], "frame_rate": 24, "loop_count": 0,
+                         "filename_prefix": "FoxHunter/BFS_smoke", "format": "video/h264-mp4",
+                         "pix_fmt": "yuv420p", "crf": 14, "save_metadata": False,
+                         "pingpong": False, "trim_to_audio": False, "save_output": False}},
     }
     request = Request(BASE + "/prompt", json.dumps({"prompt": prompt}).encode(),
                       headers={"Content-Type": "application/json"})
@@ -46,5 +56,12 @@ try:
     assert int(count) == 21 * 24 + 56 - 22
     path.unlink()
     print("[foxhunter] CPU LoadVideo -> tail -> join: 538 frames verified")
+    swap = record["outputs"]["7"]["gifs"][0]
+    streams = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-of", "json", swap["fullpath"]
+    ]))["streams"]
+    assert next(s for s in streams if s["codec_type"] == "video")["nb_frames"] == "120"
+    assert abs(float(next(s for s in streams if s["codec_type"] == "audio")["duration"]) - 5) < 0.05
+    print("[foxhunter] CPU BFS clip -> trim -> MP4: 120 frames + original soundtrack verified")
 finally:
     clip.unlink(missing_ok=True)

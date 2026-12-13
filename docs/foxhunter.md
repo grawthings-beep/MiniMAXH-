@@ -2,9 +2,18 @@
 
 This is an isolated, first-priority RunPod image for the user-supplied workflow.
 It does **not** overwrite the existing stable 04/09 workflows or their Docker
-tags. Open `00_FoxFur_Seed_Hunter_v3` from ComfyUI Workflows after the pod starts.
+tags. Choose the workflows at Pod start:
 
-## What is included
+| H3_FOXHUNTER_MODE | Workflows | Model downloads (excluding optional LickingLips) |
+|---|---|---:|
+| `all` (default) | 00, 01 and 02 | 62.51 GB |
+| `base` | 00 and 01 only | 33.96 GB |
+| `swap` | 02 only, no Eros / Mystic / RIFE download | 44.84 GB |
+
+Shared Qwen and audio VAE weights are only fetched once in `all`. Choose the mode
+before creating a fresh ephemeral Pod. The startup script does not delete saved user workflows.
+
+## What is included in 00 / 01
 
 - The exact selected [CivitAI Eros Max beta5 file 3185144](https://civitai.com/api/download/models/3294059?fileId=3185144):
   `10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors`.
@@ -41,7 +50,7 @@ validation. Plan for a 150 GB container disk, no persistent volume.
 1. Select the Community CUDA 12.8 image unless the host driver supports CUDA
    13 / r580+. Set `HF_TOKEN` from a RunPod Secret and explicitly confirm the
    MiniMax license/territory flags. `HF_TOKEN` also needs read access to
-   `uwgm/illustrious`. The checkpoint is byte-identical to the requested
+   `uwgm/illustrious` for 00 / 01. The checkpoint is byte-identical to the requested
    CivitAI file but downloaded from its author's Hugging Face repo, so no
    `CIVITAI_API_TOKEN` is needed for this profile.
 2. Upload a new image in the Fantastic Media Loader. Replace the neutral
@@ -92,6 +101,35 @@ IMAGE テンソルにしない。AI 拡大・光学フロー補正・全自動�
 起動時は公開の本体など（aria2）、Qwen・VAE（Xet）、非公開LoRAの3系統を並列取得。
 各系統の検証後に全ファイルのサイズを再確認する。環境変数の変更は不要。
 `[foxhunter] setup` はコンテナ起動以降の秒数であり、RunPod のイメージ取得時間は含まない。
+
+## 02_FoxHunter_BFS_Character_Swap_v1.1
+
+1. **Load Video** に元動画（固定24fpsのMP4推奨）、**Load Image** に置換したいキャラの画像を1枚指定。
+2. まず5秒程度・0.3 MP。開始秒と秒数で区間を選べる。秒数0は開始位置から最後まで。
+   1回5〜362枚（最大約15.08秒）。長い動画は区間を指定し、出力はその区間だけ。
+3. `character_details` に元絵の外見を英語で記入（例：`woman, blue hair, white jacket`）。
+   空欄でも画像は渡るが、特徴を書く方を推奨。`target_in_video` は置換する元動画の人物。
+   1人なら既定のまま。複数人なら服と位置を指定（例：`the man on the left in green`）。
+   `body_swap:`、Subject と Picture の対応は自動。マスク作業不要。
+4. 実行。元動画は Add Guide の0フレーム目に入り、音声付きなら音もガイドへ渡す。
+   末尾だけを17k+5枚に補完して推論し、保存前に補完分を除去。元音声付きの結果は
+   `output/FoxHunter/BFS_Swap*audio.mp4`。無音素材には新しい音を付けない。
+
+作者の[ガイド](https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/blob/main/docs/character-swap.md)
+と[ネイティブ版](https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/blob/5a2770de134c2f006790dddcb9ecaad3d88836f2/workflows/minimax_h3_character_swap_workflow_native_nodes_v1.1.json)
+に基づく単一パス。公式Ref2VA INT8、FP16動画VAE、DMD 8-stepとBFS v1.1各1.0、Shift 12/3、
+Euler/simple、CFG相当1。外見は手入力で、追加の自動記述モデル・Shot Planner・2パス目は使わない。
+人物の類似度や背景の保持は素材に依存する。[配布条件](https://huggingface.co/Alissonerdx/Minimax-H3-ComfyUI/blob/main/LICENSES.md)も確認すること。
+
+### LickingLips_V1_H3
+
+`H3_LICKING_LIPS=auto` が既定。RunPod Secret の `HF_TOKEN` に
+`uwgm/nikke-civitai-backup` の読み取り権限が必要。起動時に
+[指定LoRA](https://huggingface.co/uwgm/nikke-civitai-backup/resolve/main/LickingLips_V1_H3.safetensors)
+のコミット、サイズ、LFS SHA256を解決し、同コミットで取得して照合、safetensorsの構造も検証する。
+初回取得不可なら警告して追加LoRAなしで起動。`1` は取得必須、`0` は取得しない。
+取得できた場合、02 の追加LoRAノードの強度0＝OFF。まずOFFで比較し、必要なら徐々に上げる。
+00・01でも既存のLoRA欄から選択可。BFSやDMDの欄は入れ替えない。
 
 ## 画像×プロンプトを一括登録する（サンプル2専用）
 

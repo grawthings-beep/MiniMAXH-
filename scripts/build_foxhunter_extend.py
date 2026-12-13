@@ -21,7 +21,7 @@ non_diegetic_music:
 N/A"""
 
 
-def build():
+def graph_tools():
     nodes, links, groups = {}, [], []
 
     def column(title, width, color):
@@ -57,6 +57,12 @@ def build():
         inp["link"] = len(links)+1
         out["links"].append(inp["link"])
         links.append([inp["link"], origin, slot, target, index, out["type"]])
+
+    return nodes, links, groups, column, add, wire
+
+
+def build():
+    nodes, links, groups, column, add, wire = graph_tools()
 
     def calc(key, title, expr, *args):
         ports = ["values." + c for c in "abcdef"[:len(args)]]

@@ -51,7 +51,8 @@ RUN --mount=type=tmpfs,target=/tmp/foxhunter-git \
     bash /opt/minimax-h3/scripts/install_foxhunter_nodes.sh
 
 COPY . /opt/minimax-h3
-RUN chmod +x /opt/minimax-h3/scripts/*.sh \
+RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \
+    chmod +x /opt/minimax-h3/scripts/*.sh \
     && cp -R /opt/minimax-h3/custom_nodes/foxhunter_compat \
       "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat" \
     && mkdir -p "${COMFYUI_ROOT}/user/default/workflows" \
@@ -60,6 +61,7 @@ RUN chmod +x /opt/minimax-h3/scripts/*.sh \
       --manifest /opt/minimax-h3/manifests/foxhunter_models.json \
     && ACCEPT_MINIMAX_H3_LICENSE=1 MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY=1 \
       MINIMAX_H3_ENTRYPOINT_SMOKE=1 /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
+    && test -f "${COMFYUI_ROOT}/user/default/workflows/02_FoxHunter_BFS_Character_Swap_v1.1.json" \
     && /opt/minimax-h3/scripts/smoke_foxhunter_nodes.sh
 
 EXPOSE 8188
