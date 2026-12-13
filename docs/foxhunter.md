@@ -6,8 +6,8 @@ tags. Choose the workflows at Pod start:
 
 | H3_FOXHUNTER_MODE | Workflows | Model downloads (excluding optional LickingLips) |
 |---|---|---:|
-| `all` (default) | 00, 01 and 02 | 62.51 GB |
-| `base` | 00 and 01 only | 33.96 GB |
+| `all` (default) | 00, 01 and 02 | 62.87 GB |
+| `base` | 00 and 01 only | 34.33 GB |
 | `swap` | 02 only, no Eros / Mystic / RIFE download | 44.84 GB |
 
 Shared Qwen and audio VAE weights are only fetched once in `all`. Choose the mode
@@ -27,7 +27,7 @@ before creating a fresh ephemeral Pod. The startup script does not delete saved 
   `uwgm/illustrious` repository. Mystic V5 is enabled at 0.5 strength in the
   visible Pixaroma LoRA loader. The first pass is Euler/simple at 8 steps,
   with video/audio sigma shifts 12/7 per the Eros beta5 creator's guidance.
-- LBH 3D latent upscaler v1 BF16, TAE preview weights, and RIFE v4.26 weights.
+- LBH 2D and 3D latent upscalers v1 BF16, TAE preview weights, and RIFE v4.26 weights.
   LBH moved the same v1 weights to a versioned folder, so the saved widget is
   updated to the **current filename**. Its optional upscale/RIFE nodes remain
   bypassed exactly as they were in the supplied JSON; use its control panel to
@@ -70,9 +70,24 @@ establish image quality and practical VRAM limits.
 RunPod examples: `runpod-template.foxhunter-community-cu128.example.json` and
 `runpod-template.foxhunter-fast-cu130.example.json`.
 
+## 00 — 2段目のノイズ対策と引き継ぎ
+
+新イメージで配布版の00と01を開き直す。古いタブや保存済みAPIテンプレートの配線は自動更新されない。
+00の Final Upscale Pass は従来通り初期OFF。使う場合は候補を選び、ONにする。
+初期値は [LBH 2D](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)、
+sharpness_2d=1（1〜6）、Euler 4 steps、start sigma=0.35、2段目のSparse AttentionはOFF。
+旧denoiseの割合ではなく実際の開始σから0まで。粗い場合は同じSeedで0.25と比較する。
+従来のLBH 3Dも選択可（sharpnessは無効）。2Dモデルは約364MB追加。
+
+00の実行されたプレビュー・Single・Final各経路では、01 Handoff がONなら
+末尾39枚相当の映像・音声latentを `output/FoxHunter/Handoff` に保存する。
+時刻（Pod側）・Preview番号等・解像度とログのファイル名で選ぶ。39枚未満は保存しない。
+これは映像・音声を復元可能なデータ。不要ならOFF。別Podへの自動移動はない。
+Sample #2専用の一括APIはプレビュー経路を省くため、完成MP4から延長する。
+
 ## 01_FoxHunter_Extend_AB — 前の動画から続きを作る
 
-通常の 00 はそのまま。新しい FoxHunter イメージで 01 を開き直すこと。
+新しい FoxHunter イメージで 01 を開き直すこと。
 旧PodへのJSONのコピーだけでは新しい末尾抽出・連結ノードは入らない。
 1回につき1本の連結済み MP4（`output/FoxHunter/Extend_*.mp4`）を保存する。
 
@@ -81,14 +96,16 @@ RunPod examples: `runpod-template.foxhunter-community-cu128.example.json` and
 2. **A：動画だけ**。画像を入れないか、画像の電源を OFF にする。
    **B：同じ動画＋元絵**。右隣のキャラ元絵欄に元画像を1枚追加し ON にする。
    動画と元絵は別の入力。元絵は開始位置を上書きしない。RefMod ファイルは不要。
-3. `frames` は既定 **22**（約0.92秒）。最終画だけなら **1**。
-   1 / 5 / 22 / 39 / 56 のうち入力枚数と指定値を超えない最大値（最低1）へ丸める。
-   1では最終画のみ、複数枚では末尾区間の映像と音声をフレーム0にガイドとして渡す。
+3. ②の `method` と `handoff` を選ぶ。
+   - **MASK_39 + MP4（既定）**：末尾39枚（1.625秒）を再エンコードし、生成中に映像と音声の先頭部分を固定。音声トラックがない場合は映像のみ固定。`frames` の表示は無視する。
+   - **MASK_39 + 保存ファイル**：同じMP4に対応するHandoffを選ぶ。候補がなければノード一覧を更新。MP4も全編連結・画像参照用に必要。生成時の解像度をそのまま使うため、上限を超える場合はMP4方式を推奨。異なる動画・別の候補・編集済み動画のデータを混ぜない。同じサイズの別動画は判別できない。RIFEや音声差し替え後はMP4推奨。
+   - **GUIDE + MP4**：従来のガイド。ここだけ `frames` が有効で、既定22枚。1 / 5 / 22 / 39 / 56から選択。短い素材はこの方法。
+   - 01の `save_handoff` がONなら次回は出力MP4と同じExtend番号の保存データが使える。最後の動きの速度・向きまで保証するものではない。
 4. IDE の冒頭行は残して続きの動作を入力。`<Picture 1>` はガイドの先頭（1なら最終画）。
    元絵はローダーの画像1枚目だが、モデルには追加の `<Picture 2>` として渡る。
    比較中は元絵の ON/OFF だけを変え、同じシード・本文・引継ぎ枚数で順に実行する。
 5. フレーム数は追加秒数（4〜12秒）×24＋引継ぎ枚数を最も近い H3 の 17k+5 に丸める。
-   5秒指定なら1枚時に123枚、22枚時に119枚を追加する。重複は二重に数えない。
+   5秒指定なら1枚時に123枚、22枚・39枚時に119枚を追加する。重複は二重に数えない。
 6. 右端 **08 → 継ぎ目補正 → seam_mode** を選択。最初は **AUTO** を推奨。
    - **OFF**：従来の固定位置で連結。元動画の末尾を一切置き換えたくない場合に使う。
    - **AUTO**：元動画の末尾と生成された同時刻のガイドをCPUで比較し、位置・動きの

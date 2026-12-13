@@ -1,8 +1,8 @@
 {
   "id": "366cd2a2-d9b7-4510-88ea-6fba134b0e3e",
   "revision": 0,
-  "last_node_id": 617,
-  "last_link_id": 82405,
+  "last_node_id": 622,
+  "last_link_id": 82410,
   "nodes": [
     {
       "id": 180,
@@ -1022,7 +1022,7 @@
           "type": "LATENT",
           "links": [
             1280,
-            1281
+            82408
           ]
         }
       ],
@@ -1766,7 +1766,7 @@
           "name": "output",
           "type": "LATENT",
           "links": [
-            1484,
+            82407,
             1485
           ]
         }
@@ -1924,7 +1924,7 @@
       ],
       "flags": {},
       "order": 144,
-      "mode": 0,
+      "mode": 4,
       "inputs": [
         {
           "name": "model",
@@ -4136,7 +4136,7 @@
           "name": "denoised_output",
           "type": "LATENT",
           "links": [
-            27481,
+            82410,
             27482,
             80909
           ]
@@ -4145,7 +4145,7 @@
           "name": "output",
           "type": "LATENT",
           "links": [
-            1263,
+            82406,
             1264
           ]
         }
@@ -4677,7 +4677,7 @@
       ],
       "size": [
         432,
-        924
+        756
       ],
       "flags": {},
       "order": 104,
@@ -4725,7 +4725,7 @@
           "link": null
         },
         {
-          "label": "upscale denoise",
+          "label": "start sigma",
           "name": "denoise",
           "type": "FLOAT",
           "widget": {
@@ -4739,7 +4739,7 @@
           "name": "output",
           "type": "LATENT",
           "links": [
-            6012,
+            82409,
             81302
           ]
         }
@@ -4756,15 +4756,15 @@
       },
       "widgets_values": [
         444,
-        "er_sde",
-        2,
-        0.3499999999999999
+        "euler",
+        4,
+        0.35
       ],
       "widgets_values_named": {
         "noise_seed": 444,
-        "sampler_name": "er_sde",
-        "steps": 2,
-        "denoise": 0.3499999999999999
+        "sampler_name": "euler",
+        "steps": 4,
+        "denoise": 0.35
       },
       "color": "#332922",
       "bgcolor": "#593930"
@@ -9762,10 +9762,10 @@
         }
       },
       "widgets_values": [
-        "{\"text\":\"Upscale Tips (1st Stage + Upscale Stage Steps):\\n6+2 is good with Turbo Loras at 0.75-1.0 str\\n8+4 is good for quality, Turbo LoRA at 0.5-0.75 str\\n12+6 is good for no Turbo LoRA setups\",\"fontSize\":18,\"fontFamily\":\"Arial\",\"fontColor\":\"#ffffff\",\"textAlign\":\"left\",\"backgroundColor\":\"#333333\",\"padding\":10,\"borderRadius\":6,\"opacity\":1,\"fontWeight\":\"normal\",\"lineHeight\":1}"
+        "{\"text\":\"Stage 2: Euler / 4 steps / sigma 0.35\\n2D sharpness 1 = faithful, 6 = sharp\\nNoise? Lower sigma to 0.25.\\n3D ignores sharpness.\",\"fontSize\":18,\"fontFamily\":\"Arial\",\"fontColor\":\"#ffffff\",\"textAlign\":\"left\",\"backgroundColor\":\"#333333\",\"padding\":10,\"borderRadius\":6,\"opacity\":1,\"fontWeight\":\"normal\",\"lineHeight\":1}"
       ],
       "widgets_values_named": {
-        "label_json": "{\"text\":\"Upscale Tips (1st Stage + Upscale Stage Steps):\\n6+2 is good with Turbo Loras at 0.75-1.0 str\\n8+4 is good for quality, Turbo LoRA at 0.5-0.75 str\\n12+6 is good for no Turbo LoRA setups\",\"fontSize\":18,\"fontFamily\":\"Arial\",\"fontColor\":\"#ffffff\",\"textAlign\":\"left\",\"backgroundColor\":\"#333333\",\"padding\":10,\"borderRadius\":6,\"opacity\":1,\"fontWeight\":\"normal\",\"lineHeight\":1}"
+        "label_json": "{\"text\":\"Stage 2: Euler / 4 steps / sigma 0.35\\n2D sharpness 1 = faithful, 6 = sharp\\nNoise? Lower sigma to 0.25.\\n3D ignores sharpness.\",\"fontSize\":18,\"fontFamily\":\"Arial\",\"fontColor\":\"#ffffff\",\"textAlign\":\"left\",\"backgroundColor\":\"#333333\",\"padding\":10,\"borderRadius\":6,\"opacity\":1,\"fontWeight\":\"normal\",\"lineHeight\":1}"
       },
       "color": "rgba(0,0,0,0)",
       "bgcolor": "rgba(0,0,0,0)"
@@ -10696,7 +10696,7 @@
     },
     {
       "id": 604,
-      "type": "MiniMaxH3LatentUpscaleWithModel",
+      "type": "FoxHunterUpscale",
       "pos": [
         7020,
         6984
@@ -10713,7 +10713,7 @@
       "inputs": [
         {
           "name": "model",
-          "type": "LATENT_UPSCALE_MODEL",
+          "type": "FOX_UPSCALE",
           "link": 80821
         },
         {
@@ -10748,9 +10748,7 @@
         }
       ],
       "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.44.0",
-        "Node name for S&R": "MiniMaxH3LatentUpscaleWithModel",
+        "Node name for S&R": "FoxHunterUpscale",
         "ue_properties": {
           "version": "8.0.1",
           "widget_ue_connectable": {},
@@ -10776,18 +10774,19 @@
       "widgets_values_named": {
         "width": 1280,
         "height": 960
-      }
+      },
+      "title": "LBH"
     },
     {
       "id": 605,
-      "type": "LatentUpscaleModelLoader",
+      "type": "FoxHunterUpscaleChoice",
       "pos": [
         6864,
         5424
       ],
       "size": [
         432,
-        60
+        78
       ],
       "flags": {},
       "order": 52,
@@ -10795,17 +10794,15 @@
       "inputs": [],
       "outputs": [
         {
-          "name": "LATENT_UPSCALE_MODEL",
-          "type": "LATENT_UPSCALE_MODEL",
+          "name": "FOX_UPSCALE",
+          "type": "FOX_UPSCALE",
           "links": [
             80821
           ]
         }
       ],
       "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.44.0",
-        "Node name for S&R": "LatentUpscaleModelLoader",
+        "Node name for S&R": "FoxHunterUpscaleChoice",
         "ue_properties": {
           "version": "8.0.1",
           "widget_ue_connectable": {},
@@ -10825,13 +10822,16 @@
         }
       },
       "widgets_values": [
-        "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
+        "LBH 2D",
+        1
       ],
       "widgets_values_named": {
-        "model_name": "minimax_h3_latent_upscaler_3d_bf16.safetensors"
+        "method": "LBH 2D",
+        "sharpness_2d": 1
       },
       "color": "#332922",
-      "bgcolor": "#593930"
+      "bgcolor": "#593930",
+      "title": "Upscaler  /  Sharpness only for 2D"
     },
     {
       "id": 607,
@@ -11238,6 +11238,221 @@
       "widgets_values_named": {},
       "color": "#0b0b0b",
       "bgcolor": "#1f1f1f"
+    },
+    {
+      "id": 618,
+      "type": "FoxHunterSaveTail",
+      "title": "01 Handoff · Preview1",
+      "pos": [
+        4284,
+        6192
+      ],
+      "size": [
+        308,
+        106
+      ],
+      "order": 168,
+      "flags": {},
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterSaveTail"
+      },
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 82406
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            1263
+          ]
+        }
+      ],
+      "widgets_values": [
+        true,
+        "Preview1"
+      ],
+      "widgets_values_named": {
+        "enabled": true,
+        "label": "Preview1"
+      }
+    },
+    {
+      "id": 619,
+      "type": "FoxHunterSaveTail",
+      "title": "01 Handoff · Preview2",
+      "pos": [
+        5136,
+        6192
+      ],
+      "size": [
+        308,
+        106
+      ],
+      "order": 169,
+      "flags": {},
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterSaveTail"
+      },
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 82407
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            1484
+          ]
+        }
+      ],
+      "widgets_values": [
+        true,
+        "Preview2"
+      ],
+      "widgets_values_named": {
+        "enabled": true,
+        "label": "Preview2"
+      }
+    },
+    {
+      "id": 620,
+      "type": "FoxHunterSaveTail",
+      "title": "01 Handoff · Preview3",
+      "pos": [
+        5988,
+        6192
+      ],
+      "size": [
+        308,
+        106
+      ],
+      "order": 170,
+      "flags": {},
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterSaveTail"
+      },
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 82408
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            1281
+          ]
+        }
+      ],
+      "widgets_values": [
+        true,
+        "Preview3"
+      ],
+      "widgets_values_named": {
+        "enabled": true,
+        "label": "Preview3"
+      }
+    },
+    {
+      "id": 621,
+      "type": "FoxHunterSaveTail",
+      "title": "01 Handoff · Final",
+      "pos": [
+        6864,
+        6552
+      ],
+      "size": [
+        308,
+        106
+      ],
+      "order": 171,
+      "flags": {},
+      "mode": 4,
+      "properties": {
+        "Node name for S&R": "FoxHunterSaveTail"
+      },
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 82409
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            6012
+          ]
+        }
+      ],
+      "widgets_values": [
+        true,
+        "Final"
+      ],
+      "widgets_values_named": {
+        "enabled": true,
+        "label": "Final"
+      }
+    },
+    {
+      "id": 622,
+      "type": "FoxHunterSaveTail",
+      "title": "01 Handoff · Single",
+      "pos": [
+        4284,
+        6372
+      ],
+      "size": [
+        308,
+        106
+      ],
+      "order": 172,
+      "flags": {},
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterSaveTail"
+      },
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 82410
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            27481
+          ]
+        }
+      ],
+      "widgets_values": [
+        true,
+        "Single"
+      ],
+      "widgets_values_named": {
+        "enabled": true,
+        "label": "Single"
+      }
     }
   ],
   "links": [
@@ -11275,8 +11490,8 @@
     ],
     [
       1263,
-      125,
-      1,
+      618,
+      0,
       176,
       0,
       "LATENT"
@@ -11347,16 +11562,16 @@
     ],
     [
       1281,
-      143,
-      1,
+      620,
+      0,
       180,
       0,
       "LATENT"
     ],
     [
       1484,
-      133,
-      1,
+      619,
+      0,
       187,
       0,
       "LATENT"
@@ -11491,7 +11706,7 @@
     ],
     [
       6012,
-      135,
+      621,
       0,
       189,
       0,
@@ -11675,7 +11890,7 @@
     ],
     [
       27481,
-      125,
+      622,
       0,
       259,
       0,
@@ -12303,7 +12518,7 @@
       0,
       604,
       0,
-      "LATENT_UPSCALE_MODEL"
+      "FOX_UPSCALE"
     ],
     [
       80909,
@@ -13272,6 +13487,46 @@
       611,
       1,
       "IMAGE"
+    ],
+    [
+      82406,
+      125,
+      1,
+      618,
+      0,
+      "LATENT"
+    ],
+    [
+      82407,
+      133,
+      1,
+      619,
+      0,
+      "LATENT"
+    ],
+    [
+      82408,
+      143,
+      1,
+      620,
+      0,
+      "LATENT"
+    ],
+    [
+      82409,
+      135,
+      0,
+      621,
+      0,
+      "LATENT"
+    ],
+    [
+      82410,
+      125,
+      0,
+      622,
+      0,
+      "LATENT"
     ]
   ],
   "groups": [
@@ -15149,7 +15404,7 @@
             "linkIds": [
               25814
             ],
-            "label": "upscale denoise",
+            "label": "start sigma",
             "pos": [
               5419.36328125,
               4719
@@ -15185,7 +15440,7 @@
             ],
             "flags": {},
             "order": 3,
-            "mode": 4,
+            "mode": 0,
             "inputs": [
               {
                 "label": "2nd pass sampler",
@@ -15219,10 +15474,10 @@
               }
             },
             "widgets_values": [
-              "er_sde"
+              "euler"
             ],
             "widgets_values_named": {
-              "sampler_name": "er_sde"
+              "sampler_name": "euler"
             },
             "color": "#232",
             "bgcolor": "#353"
@@ -15242,7 +15497,7 @@
               "collapsed": false
             },
             "order": 0,
-            "mode": 4,
+            "mode": 0,
             "inputs": [
               {
                 "localized_name": "noise",
@@ -15316,7 +15571,7 @@
             ],
             "flags": {},
             "order": 2,
-            "mode": 4,
+            "mode": 0,
             "inputs": [
               {
                 "localized_name": "model",
@@ -15365,7 +15620,7 @@
             ],
             "flags": {},
             "order": 1,
-            "mode": 4,
+            "mode": 0,
             "inputs": [
               {
                 "localized_name": "noise_seed",
@@ -15410,7 +15665,7 @@
           },
           {
             "id": 360,
-            "type": "BasicScheduler",
+            "type": "FoxHunterRefineSigmas",
             "pos": [
               5748,
               4656
@@ -15421,7 +15676,7 @@
             ],
             "flags": {},
             "order": 4,
-            "mode": 4,
+            "mode": 0,
             "inputs": [
               {
                 "localized_name": "model",
@@ -15459,9 +15714,7 @@
               }
             ],
             "properties": {
-              "cnr_id": "comfy-core",
-              "ver": "0.34.0",
-              "Node name for S&R": "BasicScheduler",
+              "Node name for S&R": "FoxHunterRefineSigmas",
               "ue_properties": {
                 "widget_ue_connectable": {},
                 "input_ue_unconnectable": {},
@@ -15469,15 +15722,14 @@
               }
             },
             "widgets_values": [
-              "linear_quadratic",
-              6,
-              0.4
+              4,
+              0.35
             ],
             "widgets_values_named": {
-              "scheduler": "linear_quadratic",
-              "steps": 6,
-              "denoise": 0.4
-            }
+              "steps": 4,
+              "denoise": 0.35
+            },
+            "title": "Direct start sigma → 0"
           }
         ],
         "groups": [],

@@ -18,15 +18,16 @@ REQUIRED_CUSTOM_TYPES = {
     "RIFEInterpolation", "Anything Everywhere", "Any Switch (rgthree)",
     "VHS_VideoCombine", "VHS_LoadAudioUpload", "easy seed", "easy ifElse",
     "MiniMaxLowVRAMAttention", "MiniMaxChunkFeedForward",
-    "ModelPreviewOverrideKJ", "MiniMaxH3LatentUpscaleWithModel",
+    "ModelPreviewOverrideKJ", "FoxHunterUpscaleChoice", "FoxHunterUpscale",
+    "FoxHunterRefineSigmas", "FoxHunterSaveTail",
 }
 
 
 def validate(workflow: dict, manifest: dict) -> None:
     root = {n["id"]: n for n in workflow["nodes"]}
     definitions = {g["id"]: g for g in workflow["definitions"]["subgraphs"]}
-    assert len(root) == 168 and len(definitions) == 6
-    assert len(workflow["links"]) == 254
+    assert len(root) == 173 and len(definitions) == 6
+    assert len(workflow["links"]) == 259
     assert all(link[1] in root and link[3] in root for link in workflow["links"])
     assert len({link[0] for link in workflow["links"]}) == len(workflow["links"])
     assert root[171]["type"] in definitions
@@ -35,7 +36,9 @@ def validate(workflow: dict, manifest: dict) -> None:
     unet = next(n for n in definitions[root[171]["type"]]["nodes"] if n["type"] == "UNETLoader")
     assert unet["widgets_values"][0] == EROS
     assert unet["widgets_values_named"]["unet_name"] == EROS
-    assert root[605]["widgets_values"][0] == UPSCALE
+    assert root[605]["widgets_values"] == ["LBH 2D", 1]
+    assert root[135]["widgets_values"][1:] == ["euler", 4, 0.35]
+    assert root[403]["mode"] == 4
     assert root[554]["widgets_values"][0]["loras"][0]["name"] == MYSTIC
     assert root[554]["widgets_values"][0]["loras"][0]["on"] is True
     assert root[554]["widgets_values"][0]["loras"][0]["sm"] == 0.5
@@ -60,11 +63,12 @@ def validate(workflow: dict, manifest: dict) -> None:
     assert REQUIRED_CUSTOM_TYPES <= all_types, sorted(REQUIRED_CUSTOM_TYPES - all_types)
     files = {item["path"]: item for item in manifest["files"]}
     assert manifest["total_bytes"] == sum(item["size"] for item in files.values())
-    assert len(files) == len(manifest["files"]) == 8
+    assert len(files) == len(manifest["files"]) == 9
     for path in (
         "diffusion_models/" + EROS,
         "loras/" + MYSTIC,
         "latent_upscale_models/" + UPSCALE,
+        "latent_upscale_models/" + UPSCALE.replace("_3d_", "_2d_"),
         "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
         "vae/minimax_h3_video_vae_int8_convrot.safetensors",
         "vae/minimax_h3_audio_vae_fp32.safetensors",
@@ -96,7 +100,7 @@ def main() -> None:
     args = parser.parse_args()
     validate(json.loads(args.workflow.read_text(encoding="utf-8")),
              json.loads(args.manifest.read_text(encoding="utf-8")))
-    print("[foxhunter] Eros beta5 / Mystic V5 workflow graph and eight model assets verified")
+    print("[foxhunter] Eros beta5 / Mystic V5 workflow graph and nine model assets verified")
 
 
 if __name__ == "__main__":

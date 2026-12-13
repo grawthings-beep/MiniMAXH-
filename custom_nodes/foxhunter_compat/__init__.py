@@ -4,6 +4,8 @@ This avoids installing the entire Easy-Use pack (and its unrelated diffusion
 dependencies) into the isolated FoxFur container.
 """
 from .extend import FoxHunterAppendVideo, FoxHunterVideoTail
+from .handoff import FoxHunterMotionContext, FoxHunterSaveTail
+from .refine import FoxHunterRefineSigmas, FoxHunterUpscaleChoice, FoxHunterUpscale
 from .swap import FoxHunterSwapClip, FoxHunterSwapPrompt
 
 class FoxEasySeed:
@@ -45,6 +47,11 @@ class FoxEasyIfElse:
 
 
 NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
+                       "FoxHunterMotionContext": FoxHunterMotionContext,
+                       "FoxHunterSaveTail": FoxHunterSaveTail,
+                       "FoxHunterRefineSigmas": FoxHunterRefineSigmas,
+                       "FoxHunterUpscaleChoice": FoxHunterUpscaleChoice,
+                       "FoxHunterUpscale": FoxHunterUpscale,
                        "FoxHunterSwapClip": FoxHunterSwapClip,
                        "FoxHunterSwapPrompt": FoxHunterSwapPrompt,
                        "FoxHunterVideoTail": FoxHunterVideoTail,
@@ -64,6 +71,7 @@ except ModuleNotFoundError as exc:
         raise
 else:
     import folder_paths
+    from .lbh_2d import MinimaxH3LatentUpscalerNode2D
     from .batch_routes import register
     register(PromptServer.instance, folder_paths.get_input_directory())
 

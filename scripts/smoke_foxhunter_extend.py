@@ -26,6 +26,12 @@ try:
         "4": {"class_type": "FoxHunterAppendVideo",
               "inputs": {"source": ["2", 0], "images": ["3", 1], "audio": ["3", 2],
                          "seam_mode": "STRONG"}},
+        "8": {"class_type": "FoxHunterVideoTail",
+              "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.6,
+                         "method": "MASK_39", "handoff": "MP4"}},
+        "9": {"class_type": "FoxHunterAppendVideo",
+              "inputs": {"source": ["8", 0], "images": ["3", 1], "audio": ["3", 2],
+                         "seam_mode": "AUTO"}},
         # Exercise 02 file input, temporal padding, output trim and real audio mux.
         "5": {"class_type": "FoxHunterSwapClip",
               "inputs": {"video": ["1", 0], "start_seconds": 1.5, "duration_seconds": 5.0, "megapixels": 0.3}},
@@ -57,6 +63,12 @@ try:
     assert int(count) == 21 * 24 + 56 - 22
     path.unlink()
     print("[foxhunter] CPU LoadVideo -> tail -> join: 538 frames verified")
+    path39 = path.parent / Path(record["outputs"]["9"]["images"][0]["filename"]).name
+    count39 = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                                       "-show_entries", "stream=nb_frames", "-of", "csv=p=0", str(path39)])
+    assert int(count39) == 21 * 24 + 56 - 39
+    path39.unlink()
+    print("[foxhunter] CPU 39-frame overlap -> join: 521 frames verified")
     swap = record["outputs"]["7"]["gifs"][0]
     streams = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_streams", "-of", "json", swap["fullpath"]

@@ -73,12 +73,13 @@ def build():
 
     column("01   /   前の動画（長尺対応）", 540, "#287962")
     add(1, "LoadVideo", "① 前の MP4  ·  20秒以上もここに入れる", 800, [], ["VIDEO"])
-    add(15, "FoxHunterVideoTail", "② 引継ぎ枚数  /  生成解像度（MP）", 178, [22, 0.6],
+    add(15, "FoxHunterVideoTail", "② 動きの引継ぎ  /  解像度上限（MP）", 248, [22, 0.6, "MASK_39", "MP4"],
         ["source:FOX_SOURCE", "guide:IMAGE", "guide_audio:AUDIO", "overlap:INT"], ["video:VIDEO"])
     wire(1, 15, "video")
     add(2, "MarkdownNote", "長尺の使い方", 248, [
         "### 動画は左上の Load Video だけに入れます。\\n"
-        "frames＝末尾の引継ぎ枚数（1 / 5 / 22 / 39 / 56）。1は最終画のみ。\\n"
+        "MASK_39＝末尾39枚固定。handoff は MP4 または同じ動画の保存データ。\\n"
+        "GUIDE＝従来方式（MP4）。frames は GUIDE のみ有効（1 / 5 / 22 / 39 / 56）。\\n"
         "megapixels＝生成時の解像度上限。完成動画は元の縦横サイズ・24 fps。\\n\\n"
         "重複分は自動除去、音は20msクロスフェード。次回は完成MP4を左上に入れ直します。\n"
         "右端 08 の seam_mode で継ぎ目補正を切り替えます（既定 AUTO）。"])
@@ -140,9 +141,10 @@ def build():
                          (10, "ref_images.ref_image_1"), (6, "prompt"), (11, "width"),
                          ((11, 1), "height"), ((26, 1), "length")]:
         wire(source, 36, name)
-    add(37, "MiniMaxH3AddGuide", "開始位置は必ず元動画の末尾から", 204, [0],
-        ["positive:CONDITIONING"], ["positive:CONDITIONING", "latent:LATENT", "vae:VAE",
-                                    "audio_vae:VAE", "image:IMAGE", "audio:AUDIO"])
+    add(37, "FoxHunterMotionContext", "末尾を生成中に固定  /  従来ガイド", 222, [],
+        ["positive:CONDITIONING", "LATENT"], ["positive:CONDITIONING", "latent:LATENT", "vae:VAE",
+                                    "audio_vae:VAE", "image:IMAGE", "source:FOX_SOURCE", "audio:AUDIO"])
+    wire(15, 37, "source")
     for source, name in [(36, "positive"), ((36, 1), "latent"), (22, "vae"),
                          (23, "audio_vae"), ((15, 1), "image"), ((15, 2), "audio")]:
         wire(source, 37, name)
@@ -154,7 +156,7 @@ def build():
     wire(20, 40, "model")
     add(41, "SamplerCustomAdvanced", "続きだけを生成", 176, [], ["output:LATENT", "denoised_output:LATENT"],
         ["noise:NOISE", "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS", "latent_image:LATENT"])
-    for source, name in [(5, "noise"), (38, "guider"), (39, "sampler"), (40, "sigmas"), ((36, 1), "latent_image")]:
+    for source, name in [(5, "noise"), (38, "guider"), (39, "sampler"), (40, "sigmas"), ((37, 1), "latent_image")]:
         wire(source, 41, name)
 
     column("07   /   重複を除去して連結", 408, "#43566b")
@@ -169,12 +171,13 @@ def build():
         "**STRONG**：大きく跳ねる場合は境界の1枚の補間も試す。\n\n"
         "**OFF**：従来どおり元動画を最後まで使用。補正なし。\n\n"
         "映像の一致度が低い場合は補正を見送ります。尺はどのモードでも同じ。"])
-    add(52, "FoxHunterAppendVideo", "継ぎ目補正  ·  全編 ＋ 続き  ·  MP4  ·  24 fps", 960, ["AUTO"],
-        inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO"])
+    add(52, "FoxHunterAppendVideo", "継ぎ目補正  ·  全編 ＋ 続き  ·  MP4  ·  24 fps", 960, ["AUTO", True],
+        inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO", "samples:LATENT"])
+    wire(41, 52, "samples")
     wire(15, 52, "source")
     wire(42, 52, "images")
     wire(43, 52, "audio")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=2, version=0.4,
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=3, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

@@ -45,7 +45,7 @@ class FoxHunterTests(unittest.TestCase):
 
     def test_private_lora_is_excluded_from_public_parallel_manifest(self):
         public = public_manifest(self.manifest)
-        self.assertEqual(len(public["files"]), 7)
+        self.assertEqual(len(public["files"]), 8)
         self.assertEqual(public["total_bytes"], sum(f["size"] for f in public["files"]))
         self.assertFalse(any(f.get("auth") == "hf" for f in public["files"]))
         self.assertTrue(any("10Eros_Max" in f["path"] for f in public["files"]))

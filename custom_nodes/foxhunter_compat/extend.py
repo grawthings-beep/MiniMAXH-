@@ -1,7 +1,7 @@
 """File-backed extension for FoxHunter. Never pass the full source to an IMAGE socket."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 import json
 import os
@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 
 import numpy as np
+
+from . import handoff as tails
 
 FPS = 24
 RATE = 48000
@@ -50,6 +52,8 @@ class Source:
     has_audio: bool
     audio_offset: float
     stream: dict
+    method: str = "GUIDE"
+    handoff: str = "MP4"
 
 
 def stamp(path):
@@ -235,16 +239,30 @@ class FoxHunterVideoTail:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"video": ("VIDEO",), "frames": ("INT", {"default": 22, "min": 1, "max": 56}),
-                             "megapixels": ("FLOAT", {"default": 0.6, "min": 0.1, "max": 2.0})}}
+                             "megapixels": ("FLOAT", {"default": 0.6, "min": 0.1, "max": 2.0})},
+                "optional": {"method": (["GUIDE", "MASK_39"],),
+                             "handoff": (tails.options(), {"default": "MP4"})}}
 
-    def extract(self, video, frames, megapixels):
+    def extract(self, video, frames, megapixels, method="GUIDE", handoff="MP4"):
         import torch
         path = video.get_stream_source()
         if not isinstance(path, (str, Path)):
             raise ValueError("Load Video からファイルを直接接続してください。")
-        src = inspect_source(path, frames)
+        src = inspect_source(path, tails.FRAMES if method == "MASK_39" else frames)
+        if method == "MASK_39" and src.overlap != tails.FRAMES:
+            raise ValueError("MASK_39 は39枚以上の動画が必要です。短い動画には GUIDE を選択してください。")
+        src = replace(src, method=method, handoff=handoff)
         scale = min(1, (max(0.1, min(2, megapixels))*1e6 / (src.width*src.height))**0.5)
         width, height = (max(32, round(d * scale / 32) * 32) for d in (src.width, src.height))
+        if handoff != "MP4":
+            if method != "MASK_39":
+                raise ValueError("Handoff利用時は MASK_39 を選択してください。")
+            width, height = tails.read_tail(handoff, dimensions_only=True)
+            if (min(width, height) < 32 or width % 32 or height % 32
+                    or abs(width * src.height / (height * src.width) - 1) > 0.08):
+                raise ValueError("元動画と Handoff の縦横比が違います。MP4 または対応するデータを選択してください。")
+            if width * height > megapixels * 1e6 + 16 * (width + height):
+                raise ValueError(f"Handoff は {width}x{height} です。megapixels 上限を上げるか MP4 を選択してください。")
         images, pcm = read_tail(src, width, height)
         audio = None if pcm is None else {
             "waveform": torch.from_numpy(pcm.T.copy()).unsqueeze(0), "sample_rate": RATE}
@@ -260,9 +278,10 @@ class FoxHunterAppendVideo:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"source": ("FOX_SOURCE",), "images": ("IMAGE",), "audio": ("AUDIO",)},
-                "optional": {"seam_mode": (["OFF", "AUTO", "STRONG"], {"default": "OFF"})}}
+                "optional": {"seam_mode": (["OFF", "AUTO", "STRONG"], {"default": "OFF"}),
+                             "samples": ("LATENT",), "save_handoff": ("BOOLEAN", {"default": True})}}
 
-    def save(self, source, images, audio, seam_mode="OFF"):
+    def save(self, source, images, audio, seam_mode="OFF", samples=None, save_handoff=True):
         import folder_paths
         directory, name, counter, subfolder, _ = folder_paths.get_save_image_path(
             "FoxHunter/Extend", folder_paths.get_output_directory(), source.width, source.height)
@@ -271,5 +290,7 @@ class FoxHunterAppendVideo:
         if pcm.shape[1] == 1:
             pcm = np.repeat(pcm, 2, axis=1)
         join(source, images, pcm, audio["sample_rate"], Path(directory) / filename, seam_mode)
+        if samples is not None and save_handoff:
+            tails.save_tail(samples, Path(filename).stem)
         return {"ui": {"images": [{"filename": filename, "subfolder": subfolder, "type": "output"}],
                        "animated": (True,)}, "result": ()}

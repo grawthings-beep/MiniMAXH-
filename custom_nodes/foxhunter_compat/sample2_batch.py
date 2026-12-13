@@ -23,7 +23,8 @@ def build_prompt(template, image, prompt, prefix):
 
     ref = inputs("5", "MiniMaxH3ReferenceToVideo")
     first = inputs("133:129", "SamplerCustomAdvanced")
-    scale = inputs("604", "MiniMaxH3LatentUpscaleWithModel")
+    legacy = graph.get("604", {}).get("class_type") == "MiniMaxH3LatentUpscaleWithModel"
+    scale = inputs("604", "MiniMaxH3LatentUpscaleWithModel" if legacy else "FoxHunterUpscale")
     second = inputs("135:26", "SamplerCustomAdvanced")
     save = inputs("34", "VHS_VideoCombine")
     # Prevent referencing the previous row's media or its prompt editor.

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Import FoxFurEssence Seed Hunter v3 as a safe, portable RunPod preset.
 
-The supplied JSON is data, not instructions. The imported graph is preserved;
-only the selected model/LoRA, their matching sampling controls, the author's
-sample prompt, preview metadata, and the first-run duration are changed.
+The supplied JSON is data, not instructions. Keep the preview branches
+and apply the local model, refinement and handoff defaults.
 """
 
 from __future__ import annotations
@@ -96,6 +95,69 @@ def import_workflow(source: Path) -> dict:
         "model_profile": "eros-beta5-w4a8-mystic-v5",
         "gpu_generation_verified": False,
     }
+    return upgrade_quality(workflow)
+
+
+def upgrade_quality(workflow):
+    nodes = {node["id"]: node for node in workflow["nodes"]}
+    edges = {edge[0]: edge for edge in workflow["links"]}
+
+    def convert(node, kind, title):
+        node.update(type=kind, title=title)
+        props = node["properties"]
+        props["Node name for S&R"] = kind
+        props.pop("cnr_id", None)
+        props.pop("ver", None)
+
+    convert(nodes[605], "FoxHunterUpscaleChoice", "Upscaler  /  Sharpness only for 2D")
+    nodes[605].update(size=[432, 78], widgets_values=["LBH 2D", 1],
+                      widgets_values_named={"method": "LBH 2D", "sharpness_2d": 1})
+    nodes[605]["outputs"][0].update(name="FOX_UPSCALE", type="FOX_UPSCALE")
+    edges[80821][-1] = "FOX_UPSCALE"
+    convert(nodes[604], "FoxHunterUpscale", "LBH")
+    nodes[604]["inputs"][0]["type"] = "FOX_UPSCALE"
+    nodes[403]["mode"] = 4  # bypass stage-two SLA, leave stage one alone
+    stage = nodes[135]
+    stage["size"][1] = 756
+    stage["widgets_values"][1:] = ["euler", 4, 0.35]
+    stage["widgets_values_named"].update(sampler_name="euler", steps=4, denoise=0.35)
+    graph = next(g for g in workflow["definitions"]["subgraphs"] if g["id"] == stage["type"])
+    for owner in (stage, graph):
+        next(i for i in owner["inputs"] if i["name"] == "denoise")["label"] = "start sigma"
+    inner = {n["id"]: n for n in graph["nodes"]}
+    for n in inner.values():
+        n["mode"] = 0  # toggle the parent, not the internals
+    inner[30].update(widgets_values=["euler"], widgets_values_named={"sampler_name": "euler"})
+    convert(inner[360], "FoxHunterRefineSigmas", "Direct start sigma → 0")
+    inner[360].update(widgets_values=[4, 0.35], widgets_values_named={"steps": 4, "denoise": 0.35})
+    label = json.loads(nodes[576]["widgets_values"][0])
+    label["text"] = ("Stage 2: Euler / 4 steps / sigma 0.35\n"
+                     "2D sharpness 1 = faithful, 6 = sharp\n"
+                     "Noise? Lower sigma to 0.25.\n3D ignores sharpness.")
+    text = json.dumps(label, separators=(",", ":"))
+    nodes[576].update(widgets_values=[text], widgets_values_named={"label_json": text})
+
+    # Inline passthroughs only run on evaluated paths. No additional output
+    # node should force disabled previews or the upscale sampler to execute.
+    for link, name, x, y in [(1263, "Preview1", 4284, 6192), (1484, "Preview2", 5136, 6192),
+                             (1281, "Preview3", 5988, 6192), (6012, "Final", 6864, 6552),
+                             (27481, "Single", 4284, 6372)]:
+        edge = edges[link]
+        _, origin, slot, _, _, typ = edge
+        workflow["last_node_id"] += 1
+        workflow["last_link_id"] += 1
+        key, new = workflow["last_node_id"], workflow["last_link_id"]
+        out = nodes[origin]["outputs"][slot]["links"]
+        out[out.index(link)] = new
+        workflow["links"].append([new, origin, slot, key, 0, typ])
+        edge[1:3] = [key, 0]
+        workflow["nodes"].append(dict(
+            id=key, type="FoxHunterSaveTail", title="01 Handoff · " + name,
+            pos=[x, y], size=[308, 106], order=len(workflow["nodes"]), flags={},
+            mode=nodes[origin]["mode"], properties={"Node name for S&R": "FoxHunterSaveTail"},
+            inputs=[dict(name="samples", type=typ, link=new)],
+            outputs=[dict(name=typ, type=typ, links=[link])],
+            widgets_values=[True, name], widgets_values_named=dict(enabled=True, label=name)))
     return workflow
 
 

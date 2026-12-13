@@ -3,7 +3,7 @@
   "repo_id": "Comfy-Org/MiniMax-H3",
   "revision": "bf92c4091e333e69b8ca1998e0a669f15cb0832b",
   "license_url": "https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE",
-  "total_bytes": 33962725035,
+  "total_bytes": 34327034323,
   "files": [
     {
       "path": "diffusion_models/10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors",
@@ -37,6 +37,14 @@
       "source_revision": "main",
       "size": 138339432,
       "sha256": "f57c76e761f7a5113e541ad58e84c648a5fe4d3cfbc277d0c44ae9763da29afe",
+      "verify_sha256": true
+    },
+    {
+      "path": "latent_upscale_models/minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
+      "source_url": "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/85a0187096046badc0a71ab6bd6be182ab06c0f4/minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
+      "source_license_url": "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler",
+      "size": 364309288,
+      "sha256": "f35307b93a19415acf1ec544148592f2a9c76c67421db5ee41fdfbe6360ecf44",
       "verify_sha256": true
     },
     {

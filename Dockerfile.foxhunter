@@ -50,11 +50,18 @@ COPY scripts/install_foxhunter_nodes.sh /opt/minimax-h3/scripts/install_foxhunte
 RUN --mount=type=tmpfs,target=/tmp/foxhunter-git \
     bash /opt/minimax-h3/scripts/install_foxhunter_nodes.sh
 
+# Only the pinned 2D implementation; 3D stays native to ComfyUI.
+RUN base=https://raw.githubusercontent.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler/f34cadb19f10fee7e36091b690cac39b4eb40573 \
+    && mkdir -p /opt/lbh2d \
+    && curl -fsSL --retry 4 "$base/nodes/minimax_h3_latent_upscaler_2d.py" -o /opt/lbh2d/lbh_2d.py \
+    && curl -fsSL --retry 4 "$base/LICENSE" -o /opt/lbh2d/LBH_LICENSE
+
 COPY . /opt/minimax-h3
 RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \
     chmod +x /opt/minimax-h3/scripts/*.sh \
     && cp -R /opt/minimax-h3/custom_nodes/foxhunter_compat \
       "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat" \
+    && cp /opt/lbh2d/* "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/" \
     && mkdir -p "${COMFYUI_ROOT}/user/default/workflows" \
     && python /opt/minimax-h3/scripts/verify_foxhunter.py \
       --workflow /opt/minimax-h3/workflows/foxhunter_seed_hunter_v3.json \

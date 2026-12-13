@@ -23,7 +23,7 @@ from foxhunter_profiles import select, REF, DMD, BFS, LIPS
 class Swap(unittest.TestCase):
     def test_profiles(self):
         self.assertEqual(select("base"), json.loads((ROOT/"manifests/foxhunter_models.json").read_text()))
-        for mode, size in [("all", 62507575351), ("swap", 44837247675)]:
+        for mode, size in [("all", 62871884639), ("swap", 44837247675)]:
             manifest = select(mode)
             self.assertEqual(manifest["total_bytes"], size)
             paths = [m["path"] for m in manifest["files"]]
