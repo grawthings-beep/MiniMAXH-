@@ -1,4 +1,4 @@
-"""Portable continuation graph: no model downloads or GPU required."""
+"""Long-form continuation graph: no model downloads or GPU required."""
 import json
 import math
 from pathlib import Path
@@ -41,15 +41,20 @@ class FoxHunterExtendTests(unittest.TestCase):
             boxes.append((x, y-30, x+w, y+h))
 
     def test_optional_identity_never_replaces_guide(self):
-        self.assertEqual(self.nodes[1]["widgets_values"][0], "[]")
+        self.assertEqual(self.nodes[1]["type"], "LoadVideo")
+        self.assertEqual(self.nodes[3]["widgets_values"][0], "[]")
+        self.assertEqual(self.source(10, "references"), (3, 0))
+        self.assertEqual(self.nodes[15]["type"], "FoxHunterVideoTail")
+        self.assertEqual(self.nodes[15]["widgets_values"], [22, 0.5])
+        self.assertEqual(self.source(15, "video"), (1, 0))
         self.assertEqual(self.nodes[6]["properties"]["h3_prompt_ide_mode"], "i2va")
         self.assertNotIn("<Picture 2>", self.nodes[6]["widgets_values"][0])
         self.assertEqual(self.source(36, "prompt"), (6, 0))
         self.assertEqual(self.source(36, "ref_images.ref_image_0"), (16, 0))
         self.assertEqual(self.source(36, "ref_images.ref_image_1"), (10, 0))
-        self.assertEqual(self.source(16, "image"), (15, 0))
-        self.assertEqual(self.source(15, "image"), (10, 9))
-        self.assertEqual(self.source(37, "image"), (15, 0))
+        self.assertEqual(self.source(16, "image"), (15, 1))
+        self.assertEqual(self.source(37, "audio"), (15, 2))
+        self.assertEqual(self.source(37, "image"), (15, 1))
         self.assertEqual(self.nodes[37]["widgets_values"], [0])
         self.assertEqual(self.source(37, "positive"), (36, 0))
         self.assertEqual(self.source(38, "conditioning"), (37, 0))
@@ -57,13 +62,14 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.source(41, "latent_image"), (36, 1))
         self.assertEqual(self.nodes[5]["widgets_values"], [42, "fixed"])
         self.assertEqual(sum(n["type"] == "SamplerCustomAdvanced" for n in self.nodes.values()), 1)
-        self.assertEqual(self.source(52, "images"), (46, 0))
-        self.assertEqual(self.source(52, "audio"), (51, 0))
-        self.assertEqual(self.source(46, "image1"), (10, 9))
-        self.assertEqual(self.source(44, "batch_index"), self.source(15, "length"))
-        self.assertEqual(self.source(50, "start_index"), (28, 0))
-        self.assertEqual(self.source(51, "audio1"), (31, 0))
-        self.assertEqual(self.source(51, "audio2"), (50, 0))
+        self.assertEqual(self.nodes[52]["type"], "FoxHunterAppendVideo")
+        self.assertEqual(self.source(52, "source"), (15, 0))
+        self.assertEqual(self.source(52, "images"), (42, 0))
+        self.assertEqual(self.source(52, "audio"), (43, 0))
+        self.assertEqual(self.source(11, "image"), (15, 1))
+        self.assertEqual(self.source(26, "values.b"), (15, 3))
+        self.assertFalse(any(n["type"] in ("ImageBatch", "GetVideoComponents", "AudioConcat")
+                             for n in self.nodes.values()))
 
     def test_actual_overlap_and_audio_timebase(self):
         # Only expressions created by our own Python builder; no imported workflow text.
@@ -72,23 +78,12 @@ class FoxHunterExtendTests(unittest.TestCase):
             return eval(expr, {"__builtins__": {}, "round": round, "min": min, "max": max,
                                "floor": math.floor, "sqrt": math.sqrt}, args)
 
-        for frames, request, actual in [(124, 1, 1), (124, 5, 5), (124, 22, 22), (124, 39, 39),
-                                        (124, 56, 56), (3, 56, 1), (21, 39, 5), (23, 31, 22)]:
-            n = calc(13, a=request, b=frames)
-            self.assertEqual(n, actual)
-            self.assertEqual(calc(14, a=frames, b=n)+n, frames)
-            self.assertEqual(calc(34, a=n), n > 1)
-            self.assertAlmostEqual(calc(32, a=frames, b=n)+calc(28, a=n), calc(27, a=frames))
+        for n in (1, 5, 22, 39, 56):
             for seconds in range(4, 13):
                 count = calc(26, a=seconds, b=n)
                 self.assertEqual(count % 17, 5)
                 self.assertLessEqual(count, 362)
                 self.assertLessEqual(abs(count-n-seconds*24), 8)
-                self.assertAlmostEqual(calc(47, a=count, b=n)*24, count-n)
-        for w, h in [(512, 896), (1920, 1080), (768, 1344)]:
-            size = [calc(k, a=w, b=h, c=0.5) for k in (24, 25)]
-            self.assertTrue(all(v >= 32 and v % 32 == 0 for v in size))
-            self.assertLess(math.prod(size), 550000)
 
     def test_uses_existing_weights(self):
         files = json.loads((ROOT / "manifests/foxhunter_models.json").read_text(encoding="utf-8"))["files"]

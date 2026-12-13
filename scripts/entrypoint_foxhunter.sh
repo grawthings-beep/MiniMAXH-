@@ -28,6 +28,9 @@ for node_dir in ComfyUI-H3-AnimeCadence ComfyUI-Fantastic-MiniMaxH3-PromptBuilde
     exit 77
   }
 done
+command -v ffmpeg >/dev/null
+command -v ffprobe >/dev/null
+test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/extend.py"
 mkdir -p "${MODEL_DIR}" "${COMFYUI_ROOT}/input" "${COMFYUI_ROOT}/output" \
   "${COMFYUI_ROOT}/temp" "${COMFYUI_ROOT}/user/default/workflows"
 python "${ROOT}/scripts/verify_foxhunter.py" --workflow "${WORKFLOW}" --manifest "${MANIFEST}"
@@ -46,8 +49,6 @@ if [[ "${REQUIRE_COMFY_KITCHEN_CUDA:-0}" == "1" ]]; then
 fi
 python "${ROOT}/scripts/preflight.py" "${PREFLIGHT[@]}"
 python "${ROOT}/scripts/download_foxhunter_models.py" --manifest "${MANIFEST}" --root "${MODEL_DIR}"
-python "${ROOT}/scripts/verify_models.py" --manifest "${MANIFEST}" --root "${MODEL_DIR}" \
-  --mode "${MODEL_VERIFY:-size}" --workers "${HF_DOWNLOAD_WORKERS:-4}"
 python "${ROOT}/scripts/extract_foxhunter_rife.py" \
   --archive "${MODEL_DIR}/rife/RIFEv4.26_0921.zip" \
   --target "${MODEL_DIR}/rife/flownet.pkl"
@@ -57,5 +58,5 @@ if [[ " ${EXTRA_ARGS[*]} " != *" --fast-disk "* && " ${EXTRA_ARGS[*]} " != *" --
   EXTRA_ARGS+=(--disable-fast-disk)
 fi
 cd "${COMFYUI_ROOT}"
-echo "[foxhunter] starting ComfyUI at :${COMFYUI_PORT:-8188}; open 00_FoxFur_Seed_Hunter_v3"
+echo "[foxhunter] setup ${SECONDS}s; starting ComfyUI at :${COMFYUI_PORT:-8188}; 00 Seed Hunter / 01 Extend"
 exec python main.py --listen 0.0.0.0 --port "${COMFYUI_PORT:-8188}" "${EXTRA_ARGS[@]}"

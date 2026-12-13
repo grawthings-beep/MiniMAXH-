@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "custom_nodes"))
 from extract_foxhunter_rife import extract  # noqa: E402
 from download_foxhunter_hf import download as download_private_hf, validate_asset  # noqa: E402
-from download_foxhunter_models import public_manifest  # noqa: E402
+from download_foxhunter_models import download_groups, public_manifest  # noqa: E402
 from verify_foxhunter import validate  # noqa: E402
 from foxhunter_compat import NODE_CLASS_MAPPINGS  # noqa: E402
 
@@ -32,6 +32,16 @@ class FoxHunterTests(unittest.TestCase):
 
     def test_workflow_and_model_contract(self):
         validate(self.workflow, self.manifest)
+
+    def test_public_downloads_are_disjoint_and_verified_once(self):
+        groups = download_groups(self.manifest)
+        self.assertEqual(set(groups), {"ranges", "xet"})
+        files = [f for group in groups.values() for f in group["files"]]
+        self.assertCountEqual(files, public_manifest(self.manifest)["files"])
+        self.assertGreater(groups["ranges"]["total_bytes"], 13_000_000_000)
+        self.assertGreater(groups["xet"]["total_bytes"], 15_000_000_000)
+        self.assertTrue(all(f["verify_sha256"] for f in groups["ranges"]["files"]))
+        self.assertFalse(any("source_url" in f for f in groups["xet"]["files"]))
 
     def test_private_lora_is_excluded_from_public_parallel_manifest(self):
         public = public_manifest(self.manifest)

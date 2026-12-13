@@ -1,8 +1,9 @@
-"""Only the two Easy-Use node IDs consumed by FoxFur Seed Hunter.
+"""FoxHunter file-backed extension and two Easy-Use compatibility nodes.
 
 This avoids installing the entire Easy-Use pack (and its unrelated diffusion
 dependencies) into the isolated FoxFur container.
 """
+from .extend import FoxHunterAppendVideo, FoxHunterVideoTail
 
 class FoxEasySeed:
     @classmethod
@@ -42,7 +43,9 @@ class FoxEasyIfElse:
         return (on_true if boolean else on_false,)
 
 
-NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse}
+NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
+                       "FoxHunterVideoTail": FoxHunterVideoTail,
+                       "FoxHunterAppendVideo": FoxHunterAppendVideo}
 NODE_DISPLAY_NAME_MAPPINGS = {
     "easy seed": "EasySeed (FoxHunter compatibility)",
     "easy ifElse": "If else (FoxHunter compatibility)",

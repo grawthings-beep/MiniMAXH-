@@ -45,9 +45,13 @@ RUN git init -q "${COMFYUI_ROOT}" \
     && grep -Fq 'class MiniMaxH3LatentUpscaleWithModel' "${COMFYUI_ROOT}/comfy_extras/nodes_minimax_h3.py" \
     && grep -Fq 'class MiniMaxH3LatentUpscaler' "${COMFYUI_ROOT}/comfy/ldm/minimax/latent_upscaler.py"
 
+# Keep the large third-party layer reusable across workflow and script updates.
+COPY scripts/install_foxhunter_nodes.sh /opt/minimax-h3/scripts/install_foxhunter_nodes.sh
+RUN --mount=type=tmpfs,target=/tmp/foxhunter-git \
+    bash /opt/minimax-h3/scripts/install_foxhunter_nodes.sh
+
 COPY . /opt/minimax-h3
 RUN chmod +x /opt/minimax-h3/scripts/*.sh \
-    && /opt/minimax-h3/scripts/install_foxhunter_nodes.sh \
     && cp -R /opt/minimax-h3/custom_nodes/foxhunter_compat \
       "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat" \
     && mkdir -p "${COMFYUI_ROOT}/user/default/workflows" \

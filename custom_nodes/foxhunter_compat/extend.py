@@ -1,0 +1,239 @@
+"""File-backed extension for FoxHunter. Never pass the full source to an IMAGE socket."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fractions import Fraction
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+import numpy as np
+
+FPS = 24
+RATE = 48000
+SPF = RATE // FPS
+BLEND = 960  # 20 ms, inside the generated overlap, not deducted from the result
+FF = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "4"]
+ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-bf", "0",
+          "-threads", "4", "-pix_fmt", "yuv420p", "-video_track_timescale", "24000"]
+
+
+def run(args, *, cwd=None):
+    proc = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode:
+        raise RuntimeError(f"{args[0]}: {proc.stderr.decode(errors='replace')[-1500:]}")
+    return proc.stdout
+
+
+def probe(path):
+    data = json.loads(run([
+        "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_streams",
+        "-show_data_hash", "sha256", "-of", "json", str(path)
+    ]))
+    video = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
+    if not video:
+        raise ValueError("動画トラックがありません。FoxHunter の MP4 を指定してください。")
+    audio = next((s for s in data["streams"] if s["codec_type"] == "audio"), None)
+    return video, audio
+
+
+@dataclass(frozen=True)
+class Source:
+    path: Path
+    stamp: tuple
+    width: int
+    height: int
+    frames: int
+    overlap: int
+    has_audio: bool
+    audio_offset: float
+    stream: dict
+
+
+def stamp(path):
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns
+
+
+def inspect_source(path, requested):
+    path = Path(path).resolve(strict=True)
+    if not path.is_file() or path.suffix.lower() not in (".mp4", ".mov", ".m4v"):
+        raise ValueError("前の動画には MP4 / MOV ファイルを指定してください。")
+    before = stamp(path)
+    v, a = probe(path)
+    width, height = v["width"], v["height"]
+    if width % 2 or height % 2 or width * height > 4096 * 2304:
+        raise ValueError("元動画は縦横が偶数の 4K 以下にしてください。")
+    if any(side.get("rotation", 0) for side in v.get("side_data_list", [])):
+        raise ValueError("回転情報を映像に反映した MP4 に変換してください。")
+    frames = round(float(v.get("duration", 0)) * FPS)
+    if frames < 1:
+        raise ValueError("元動画の尺が取得できません。")
+    n = max(k for k in (1, 5, 22, 39, 56) if k <= min(max(requested, 1), frames))
+    offset = float((a or {}).get("start_time", 0)) - float(v.get("start_time", 0))
+    return Source(path, before, width, height, frames, n, a is not None, offset, v)
+
+
+def read_tail(src, width, height):
+    # Seek on a whole second of the 24 Hz output grid. Only N scaled frames
+    # cross the pipe; even an hour-long movie does not become a tensor.
+    start = (src.frames - src.overlap) // FPS
+    skip = src.frames - src.overlap - start * FPS
+    vf = (f"fps={FPS},trim=start_frame={skip},scale={width}:{height}:flags=bicubic")
+    raw = run(FF + ["-ss", str(start), "-i", str(src.path), "-map", "0:v:0", "-vf", vf,
+                    "-frames:v", str(src.overlap), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+    if len(raw) != src.overlap * height * width * 3:
+        raise RuntimeError("末尾フレーム数が一致しません。固定24fpsのMP4を指定してください。")
+    images = np.frombuffer(raw, np.uint8).reshape(src.overlap, height, width, 3)
+    audio = None
+    if src.has_audio and src.overlap > 1:
+        samples = src.overlap * SPF
+        audio = np.zeros((samples, 2), np.float32)
+        at = (src.frames - src.overlap) / FPS - src.audio_offset
+        pad = min(samples, max(0, round(-at * RATE)))
+        if pad < samples:
+            raw_audio = run(FF + ["-ss", str(max(at, 0)), "-i", str(src.path), "-map", "0:a:0",
+                                  "-t", str((samples - pad) / RATE), "-ar", str(RATE),
+                                  "-ac", "2", "-f", "f32le", "-"])
+            pcm = np.frombuffer(raw_audio, "<f4").reshape(-1, 2)[:samples - pad]
+            audio[pad:pad+len(pcm)] = pcm
+    return images, audio
+
+
+def encode_new(path, frames, src):
+    # Stream one frame at a time; FFmpeg, not torch, restores output dimensions.
+    h, w = frames.shape[1:3]
+    cmd = FF + ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{w}x{h}",
+                "-framerate", str(FPS), "-i", "-", "-vf",
+                f"scale={src.width}:{src.height}:flags=bicubic,setsar=1", *ENCODE, str(path)]
+    with tempfile.TemporaryFile() as log, subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log) as proc:
+        try:
+            with proc.stdin:
+                for frame in frames:
+                    if hasattr(frame, "detach"):
+                        frame = frame.detach().float().cpu().numpy()
+                    rgb = np.rint(np.clip(frame[..., :3], 0, 1) * 255).astype(np.uint8)
+                    proc.stdin.write(rgb.tobytes())
+        except BrokenPipeError:
+            pass
+        if proc.wait():
+            log.seek(0)
+            raise RuntimeError(log.read().decode(errors="replace")[-1500:])
+
+
+def can_copy(src, new):
+    v = src.stream
+    return (v["codec_name"] == "h264" and v.get("pix_fmt") == "yuv420p"
+            and not v.get("has_b_frames") and v.get("extradata_hash")
+            and v["extradata_hash"] == new.get("extradata_hash")
+            and v.get("nb_frames") == str(src.frames)
+            and Fraction(v["r_frame_rate"]) == Fraction(v["avg_frame_rate"]) == FPS)
+
+
+def join(src, images, pcm, sample_rate, target):
+    """Write an atomic MP4. images and stereo pcm include the guide at t=0."""
+    if stamp(src.path) != src.stamp:
+        raise RuntimeError("元動画が変更されました。選び直して実行してください。")
+    added = len(images) - src.overlap
+    if added <= 0 or pcm.ndim != 2 or pcm.shape[1] != 2 or not len(pcm):
+        raise ValueError("生成した映像または音声が不足しています。")
+    target = Path(target)
+    if target.exists():
+        raise FileExistsError(target)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".extend-") as scratch:
+        tmp = Path(scratch)
+        tail = tmp / "next.mp4"
+        encode_new(tail, images[src.overlap:], src)
+        new, _ = probe(tail)
+        copy = can_copy(src, new)
+        # Both video-only tracks have exactly the same time base. Do not use
+        # the source container duration (it may include extra AAC padding).
+        video_args = (["-c:v", "copy", "-video_track_timescale", "24000"] if copy else
+                      ["-vf", f"fps={FPS},setsar=1", *ENCODE])
+        head = tmp / "head.mp4"
+        run(FF + ["-i", str(src.path), "-map", "0:v:0", "-an", "-map_metadata", "-1",
+                  *video_args, str(head)])
+        if probe(head)[0].get("nb_frames") != str(src.frames):
+            raise RuntimeError("元動画の実フレーム数が不一致です。固定24fpsのMP4を使用してください。")
+        listing = tmp / "join.txt"
+        listing.write_text("file head.mp4\nfile next.mp4\n", encoding="ascii")
+        pcm.astype("<f4", copy=False).tofile(tmp / "new.pcm")
+        # Crossfade *before* the cut, using the last 20 ms of the generated
+        # guide audio. The first new sample stays aligned with the new picture.
+        before = src.frames * SPF
+        extra = added * SPF
+        cut = src.overlap * SPF - BLEND
+        offset = round(src.audio_offset * RATE)
+        prior = (["-i", str(src.path)] if src.has_audio else
+                 ["-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo"])
+        sync = f"adelay={offset}S:all=1" if offset > 0 else f"atrim=start_sample={-offset}"
+        filters = (
+            f"[1:a:0]aresample={RATE},aformat=channel_layouts=stereo,{sync},apad,"
+            f"atrim=end_sample={before},asetpts=N/SR/TB[old];"
+            f"[2:a]aresample={RATE},apad,atrim=start_sample={cut}:end_sample={cut+extra+BLEND},"
+            f"asetpts=N/SR/TB[new];[old][new]acrossfade=ns={BLEND}[sound]"
+        )
+        result = tmp / "combined.mp4"
+        run(FF + ["-f", "concat", "-safe", "1", "-i", listing.name, *prior,
+                  "-f", "f32le", "-ar", str(sample_rate), "-ac", "2", "-i", str(tmp / "new.pcm"),
+                  "-filter_complex", filters, "-map", "0:v:0", "-map", "[sound]", "-c:v", "copy",
+                  "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(result)], cwd=tmp)
+        video, audio = probe(result)
+        total = src.frames + added
+        if (video.get("nb_frames") != str(total) or not audio
+                or any(abs(float(s["duration"]) - total / FPS) > 1/FPS for s in (video, audio))):
+            raise RuntimeError("連結後の映像と音声の尺を確認できませんでした。")
+        os.replace(result, target)
+    print(f"[FoxHunter] {src.frames} + {added} frames; overlap={src.overlap}; "
+          f"source video={'copy' if copy else 'normalized'}")
+    return copy
+
+
+class FoxHunterVideoTail:
+    CATEGORY = "FoxHunter/extend"
+    FUNCTION = "extract"
+    RETURN_TYPES = ("FOX_SOURCE", "IMAGE", "AUDIO", "INT")
+    RETURN_NAMES = ("source", "guide", "guide_audio", "overlap")
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"video": ("VIDEO",), "frames": ("INT", {"default": 22, "min": 1, "max": 56}),
+                             "megapixels": ("FLOAT", {"default": 0.5, "min": 0.1, "max": 2.0})}}
+
+    def extract(self, video, frames, megapixels):
+        import torch
+        path = video.get_stream_source()
+        if not isinstance(path, (str, Path)):
+            raise ValueError("Load Video からファイルを直接接続してください。")
+        src = inspect_source(path, frames)
+        scale = min(1, (max(0.1, min(2, megapixels))*1e6 / (src.width*src.height))**0.5)
+        width, height = (max(32, round(d * scale / 32) * 32) for d in (src.width, src.height))
+        images, pcm = read_tail(src, width, height)
+        audio = None if pcm is None else {
+            "waveform": torch.from_numpy(pcm.T.copy()).unsqueeze(0), "sample_rate": RATE}
+        return src, torch.from_numpy(images.copy()).float().div_(255), audio, src.overlap
+
+
+class FoxHunterAppendVideo:
+    CATEGORY = "FoxHunter/extend"
+    FUNCTION = "save"
+    RETURN_TYPES = ()
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"source": ("FOX_SOURCE",), "images": ("IMAGE",), "audio": ("AUDIO",)}}
+
+    def save(self, source, images, audio):
+        import folder_paths
+        directory, name, counter, subfolder, _ = folder_paths.get_save_image_path(
+            "FoxHunter/Extend", folder_paths.get_output_directory(), source.width, source.height)
+        filename = f"{name}_{counter:05}_.mp4"
+        pcm = audio["waveform"][0].detach().float().cpu().numpy().T
+        if pcm.shape[1] == 1:
+            pcm = np.repeat(pcm, 2, axis=1)
+        join(source, images, pcm, audio["sample_rate"], Path(directory) / filename)
+        return {"ui": {"images": [{"filename": filename, "subfolder": subfolder, "type": "output"}],
+                       "animated": (True,)}, "result": ()}

@@ -36,3 +36,7 @@ python /opt/minimax-h3/scripts/check_foxhunter_object_info.py \
     tail -n 100 /tmp/foxhunter-comfy-smoke.log
     exit 1
   }
+python /opt/minimax-h3/scripts/smoke_foxhunter_extend.py || {
+  tail -n 100 /tmp/foxhunter-comfy-smoke.log
+  exit 1
+}

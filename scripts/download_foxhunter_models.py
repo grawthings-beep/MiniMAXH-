@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import tempfile
 from pathlib import Path
 
@@ -17,6 +18,17 @@ def public_manifest(manifest: dict) -> dict:
     public["files"] = [item for item in manifest["files"] if item.get("auth") != "hf"]
     public["total_bytes"] = sum(int(item["size"]) for item in public["files"])
     return public
+
+
+def download_groups(manifest: dict) -> dict[str, dict]:
+    """Separate transfer backends so neither waits on or retries the other's files."""
+    public = public_manifest(manifest)
+    groups = {}
+    for label, direct in (("ranges", True), ("xet", False)):
+        files = [f for f in public["files"] if ("source_url" in f) == direct]
+        if files:
+            groups[label] = {**public, "files": files, "total_bytes": sum(f["size"] for f in files)}
+    return groups
 
 
 def main() -> None:
@@ -48,24 +60,28 @@ def main() -> None:
             "public model downloads were not started"
         ) from None
     scripts = Path(__file__).resolve().parent
+    started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="foxhunter-public-") as temporary:
-        public_path = Path(temporary) / "manifest.json"
-        public_path.write_text(json.dumps(public_manifest(manifest)), encoding="utf-8")
-        public_env = os.environ.copy()
-        public_env["MODEL_MANIFEST"] = str(public_path)
-        public_env["COMFYUI_MODEL_DIR"] = str(args.root)
-        public = subprocess.Popen(["bash", str(scripts / "download_models.sh")], env=public_env)
-        private = subprocess.Popen([
+        jobs = {}
+        for label, group in download_groups(manifest).items():
+            path = Path(temporary) / f"{label}.json"
+            path.write_text(json.dumps(group), encoding="utf-8")
+            env = dict(os.environ, MODEL_MANIFEST=str(path), COMFYUI_MODEL_DIR=str(args.root))
+            jobs[label] = subprocess.Popen(["bash", str(scripts / "download_models.sh")], env=env)
+        jobs["lora"] = subprocess.Popen([
             sys.executable, str(scripts / "download_foxhunter_hf.py"),
             "--manifest", str(args.manifest), "--root", str(args.root),
         ])
-        public_status = public.wait()
-        private_status = private.wait()
-        if public_status or private_status:
-            raise RuntimeError(
-                f"FoxHunter downloads failed (public={public_status}, private={private_status}); "
-                "ComfyUI will not start"
-            )
+        status = {name: job.wait() for name, job in jobs.items()}
+        if any(status.values()):
+            raise RuntimeError(f"FoxHunter downloads failed {status}; ComfyUI will not start")
+        # Each child has already verified its disjoint manifest (including pinned
+        # SHA256). Recheck completeness without reading another 14-34 GB.
+        for item in manifest["files"]:
+            dest = args.root / item["path"]
+            if not dest.is_file() or dest.stat().st_size != item["size"]:
+                raise RuntimeError(f"Incomplete FoxHunter model: {item['path']}")
+    print(f"[foxhunter] parallel downloads + verification: {time.monotonic()-started:.1f}s", flush=True)
 
 
 if __name__ == "__main__":

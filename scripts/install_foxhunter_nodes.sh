@@ -8,11 +8,13 @@ mkdir -p "${CUSTOM}"
 install_pinned() {
   local repository="$1" revision="$2" directory="$3"
   local target="${CUSTOM}/${directory}"
-  git init -q "${target}"
-  git -C "${target}" remote add origin "https://github.com/${repository}.git"
-  git -C "${target}" fetch -q --depth 1 origin "${revision}"
-  git -C "${target}" checkout -q --detach FETCH_HEAD
-  test "$(git -C "${target}" rev-parse HEAD)" = "${revision}"
+  # Keep Git objects on the build-only tmpfs, not inside each shipped node.
+  local repo="/tmp/foxhunter-git/${directory}"
+  git init -q --bare "${repo}"
+  git -C "${repo}" fetch -q --depth 1 "https://github.com/${repository}.git" "${revision}"
+  test "$(git -C "${repo}" rev-parse FETCH_HEAD)" = "${revision}"
+  mkdir -p "${target}"
+  git -C "${repo}" --work-tree="${target}" checkout -q FETCH_HEAD -- .
   echo "[foxhunter] pinned ${repository}@${revision}"
 }
 
