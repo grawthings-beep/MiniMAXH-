@@ -32,6 +32,7 @@ mkdir -p "${MODEL_DIR}" "${COMFYUI_ROOT}/input" "${COMFYUI_ROOT}/output" \
   "${COMFYUI_ROOT}/temp" "${COMFYUI_ROOT}/user/default/workflows"
 python "${ROOT}/scripts/verify_foxhunter.py" --workflow "${WORKFLOW}" --manifest "${MANIFEST}"
 cp -f "${WORKFLOW}" "${COMFYUI_ROOT}/user/default/workflows/00_FoxFur_Seed_Hunter_v3.json"
+python "${ROOT}/scripts/build_foxhunter_extend.py" --output-dir "${COMFYUI_ROOT}/user/default/workflows"
 
 if [[ "${MINIMAX_H3_ENTRYPOINT_SMOKE:-0}" == "1" ]]; then
   echo "[smoke] FoxFur entrypoint contract passed; no model download started"

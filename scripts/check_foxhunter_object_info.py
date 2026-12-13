@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from verify_foxhunter import REQUIRED_CUSTOM_TYPES
+from build_foxhunter_extend import build as build_extend
 
 
 def main() -> None:
@@ -19,6 +20,7 @@ def main() -> None:
     workflow = json.loads(args.workflow.read_text(encoding="utf-8"))
     subgraph_ids = {graph["id"] for graph in workflow["definitions"]["subgraphs"]}
     needed = {node["type"] for node in workflow["nodes"]}
+    needed.update(node["type"] for node in build_extend()["nodes"])
     for graph in workflow["definitions"]["subgraphs"]:
         needed.update(node["type"] for node in graph["nodes"])
     needed -= subgraph_ids | {"MarkdownNote", "Note"}
