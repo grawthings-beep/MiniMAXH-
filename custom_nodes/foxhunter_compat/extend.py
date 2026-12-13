@@ -84,7 +84,10 @@ def read_video(src, width, height, *, count, end):
     # Seek on a whole second of the 24 Hz output grid. Only N scaled frames
     # cross the pipe; even an hour-long movie does not become a tensor.
     start, skip = divmod(end - count, FPS)
-    vf = (f"fps={FPS},trim=start_frame={skip},scale={width}:{height}:flags=bicubic")
+    # trim preserves timestamps. Without rebasing, FFmpeg may fill the initial
+    # gap by repeating the first retained frame and discard the real ending.
+    vf = (f"fps={FPS},trim=start_frame={skip},setpts=PTS-STARTPTS,"
+          f"scale={width}:{height}:flags=bicubic")
     raw = run(FF + ["-ss", str(start), "-i", str(src.path), "-map", "0:v:0", "-vf", vf,
                     "-frames:v", str(count), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
     if len(raw) != count * height * width * 3:

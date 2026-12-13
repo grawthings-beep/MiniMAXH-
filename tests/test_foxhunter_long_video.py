@@ -25,6 +25,19 @@ class LongVideo(unittest.TestCase):
         run(FF + ["-f", "lavfi", "-i", f"testsrc2=size=96x64:rate={fps}", *sound, "-t", str(seconds),
                   "-c:v", "libx264", "-pix_fmt", "yuv420p", str(self.path)])
 
+    def test_tail_matches_original_frames_after_non_whole_second_seek(self):
+        # A typical 5 s H3 render has 124 frames. The 39-frame guide starts
+        # at frame 85 (3 s + 13 frames), not at a whole-second boundary.
+        self.source(124 / 24)
+        raw = run(FF + ["-i", str(self.path), "-map", "0:v:0",
+                        "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+        original = np.frombuffer(raw, np.uint8).reshape(124, 64, 96, 3)
+        for n in (1, 5, 22, 39, 56):
+            with self.subTest(overlap=n):
+                src = inspect_source(self.path, n)
+                images, _ = read_tail(src, 96, 64)
+                np.testing.assert_array_equal(images, original[-n:])
+
     def test_repeat_and_seam(self):
         self.source(61)
         path = self.path
