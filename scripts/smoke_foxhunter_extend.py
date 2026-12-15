@@ -29,8 +29,14 @@ try:
         "8": {"class_type": "FoxHunterVideoTail",
               "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.6,
                          "method": "MASK_39", "handoff": "MP4"}},
+        # 03: synthetic frames through the real finishing nodes without weights.
+        "10": {"class_type": "FoxHunterAnimeCadenceV2",
+               "inputs": {"images": ["3", 1], "mode": "auto", "pick": "sharpest", "camera": "hold"}},
+        "11": {"class_type": "AnimeSatsueiFinish",
+               "inputs": {"images": ["10", 0], "ink_darken": 0.08, "bloom_strength": 0.14,
+                          "bloom_threshold": 0.85, "bloom_radius": 14., "grain_strength": 0.012, "seed": 42}},
         "9": {"class_type": "FoxHunterAppendVideo",
-              "inputs": {"source": ["8", 0], "images": ["3", 1], "audio": ["3", 2],
+              "inputs": {"source": ["8", 0], "images": ["11", 0], "audio": ["3", 2],
                          "seam_mode": "AUTO"}},
         # Exercise 02 file input, temporal padding, output trim and real audio mux.
         "5": {"class_type": "FoxHunterSwapClip",
@@ -68,7 +74,7 @@ try:
                                        "-show_entries", "stream=nb_frames", "-of", "csv=p=0", str(path39)])
     assert int(count39) == 21 * 24 + 56 - 39
     path39.unlink()
-    print("[foxhunter] CPU 39-frame overlap -> join: 521 frames verified")
+    print("[foxhunter] CPU Anime Cadence + Satsuei -> 39-frame overlap -> join: 521 frames verified")
     swap = record["outputs"]["7"]["gifs"][0]
     streams = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-show_streams", "-of", "json", swap["fullpath"]

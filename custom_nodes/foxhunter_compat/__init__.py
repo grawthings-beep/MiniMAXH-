@@ -46,7 +46,11 @@ class FoxEasyIfElse:
         return (on_true if boolean else on_false,)
 
 
+from .anime import FoxHunterAnimeCanvas, FoxHunterDeropeSwitch
+
 NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
+                       "FoxHunterAnimeCanvas": FoxHunterAnimeCanvas,
+                       "FoxHunterDeropeSwitch": FoxHunterDeropeSwitch,
                        "FoxHunterMotionContext": FoxHunterMotionContext,
                        "FoxHunterSaveTail": FoxHunterSaveTail,
                        "FoxHunterRefineSigmas": FoxHunterRefineSigmas,

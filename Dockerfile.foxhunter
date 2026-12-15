@@ -56,12 +56,17 @@ RUN base=https://raw.githubusercontent.com/LBH-123-AI/Comfyui_Minimax_h3_latent_
     && curl -fsSL --retry 4 "$base/nodes/minimax_h3_latent_upscaler_2d.py" -o /opt/lbh2d/lbh_2d.py \
     && curl -fsSL --retry 4 "$base/LICENSE" -o /opt/lbh2d/LBH_LICENSE
 
+COPY scripts/install_foxhunter_anime.sh /opt/minimax-h3/scripts/install_foxhunter_anime.sh
+RUN bash /opt/minimax-h3/scripts/install_foxhunter_anime.sh
+
 COPY . /opt/minimax-h3
 RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \
     chmod +x /opt/minimax-h3/scripts/*.sh \
     && cp -R /opt/minimax-h3/custom_nodes/foxhunter_compat \
       "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat" \
     && cp /opt/lbh2d/* "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/" \
+    && cp /opt/minimax-h3/custom_nodes/foxhunter_anime/__init__.py "${COMFYUI_ROOT}/custom_nodes/foxhunter_anime/" \
+    && cp /opt/minimax-h3/custom_nodes/foxhunter_motion/__init__.py "${COMFYUI_ROOT}/custom_nodes/foxhunter_motion/" \
     && mkdir -p "${COMFYUI_ROOT}/user/default/workflows" \
     && python /opt/minimax-h3/scripts/verify_foxhunter.py \
       --workflow /opt/minimax-h3/workflows/foxhunter_seed_hunter_v3.json \
@@ -69,6 +74,11 @@ RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \
     && ACCEPT_MINIMAX_H3_LICENSE=1 MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY=1 \
       MINIMAX_H3_ENTRYPOINT_SMOKE=1 /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
     && test -f "${COMFYUI_ROOT}/user/default/workflows/02_FoxHunter_BFS_Character_Swap_v1.1.json" \
+    && ACCEPT_MINIMAX_H3_LICENSE=1 MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY=1 \
+      H3_FOXHUNTER_MODE=anime H3_ANIME_MODEL=both MINIMAX_H3_ENTRYPOINT_SMOKE=1 \
+      /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
+    && test -f "${COMFYUI_ROOT}/user/default/workflows/03A_FoxHunter_Anime_Studio_I2V.json" \
+    && test -f "${COMFYUI_ROOT}/user/default/workflows/03B_FoxHunter_Anime_Studio_R2V.json" \
     && /opt/minimax-h3/scripts/smoke_foxhunter_nodes.sh
 
 EXPOSE 8188

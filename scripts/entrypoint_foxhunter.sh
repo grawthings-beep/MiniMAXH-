@@ -22,7 +22,8 @@ fi
 
 for node_dir in ComfyUI-H3-AnimeCadence ComfyUI-Fantastic-MiniMaxH3-PromptBuilder \
   ComfyUI-Pixaroma ComfyUI-H3-Prompt-IDE ComfyUI-MiniMaxH3Mod cg-use-everywhere \
-  ComfyUI-VideoHelperSuite rgthree-comfy ComfyUI-KJNodes ComfyUI-VFI foxhunter_compat; do
+  ComfyUI-VideoHelperSuite rgthree-comfy ComfyUI-KJNodes ComfyUI-VFI foxhunter_compat \
+  ComfyUI-H3-FastDerope foxhunter_anime foxhunter_motion; do
   test -f "${COMFYUI_ROOT}/custom_nodes/${node_dir}/__init__.py" || {
     echo "[foxhunter] required node pack missing: ${node_dir}" >&2
     exit 77
@@ -39,16 +40,21 @@ MODE="${H3_FOXHUNTER_MODE:-all}"
 WF_DIR="${COMFYUI_ROOT}/user/default/workflows"
 MANIFEST="$(mktemp /tmp/foxhunter-selected.XXXXXXXX)"
 trap 'rm -f -- "${MANIFEST}"' EXIT
-python "${ROOT}/scripts/foxhunter_profiles.py" --mode "${MODE}" --output "${MANIFEST}"
+PROFILE_ARGS=(--mode "${MODE}" --anime "${H3_ANIME_MODEL:-}")
+python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --output "${MANIFEST}"
+if [[ "${MODE}" == anime ]]; then
+  export H3_LICKING_LIPS=0
+fi
 
 install_workflows() {
-  if [[ "${MODE}" != "swap" ]]; then
+  if [[ "${MODE}" == base || "${MODE}" == all ]]; then
     cp -f "${WORKFLOW}" "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
     python "${ROOT}/scripts/build_foxhunter_extend.py" --output-dir "${WF_DIR}"
   fi
-  if [[ "${MODE}" != "base" ]]; then
+  if [[ "${MODE}" == swap || "${MODE}" == all ]]; then
     python "${ROOT}/scripts/build_foxhunter_swap.py" --output-dir "${WF_DIR}" --models "${MODEL_DIR}"
   fi
+  python "${ROOT}/scripts/build_foxhunter_anime.py" --output-dir "${WF_DIR}" "${PROFILE_ARGS[@]}"
 }
 
 if [[ "${MINIMAX_H3_ENTRYPOINT_SMOKE:-0}" == "1" ]]; then
@@ -64,7 +70,7 @@ if [[ "${REQUIRE_COMFY_KITCHEN_CUDA:-0}" == "1" ]]; then
 fi
 python "${ROOT}/scripts/preflight.py" "${PREFLIGHT[@]}"
 python "${ROOT}/scripts/download_foxhunter_models.py" --manifest "${MANIFEST}" --root "${MODEL_DIR}"
-if [[ "${MODE}" != "swap" ]]; then
+if [[ "${MODE}" == base || "${MODE}" == all ]]; then
   python "${ROOT}/scripts/extract_foxhunter_rife.py" \
     --archive "${MODEL_DIR}/rife/RIFEv4.26_0921.zip" \
     --target "${MODEL_DIR}/rife/flownet.pkl"

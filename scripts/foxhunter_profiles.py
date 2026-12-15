@@ -7,6 +7,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REF = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+FL = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+DMAD = "minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors"
+TAE = "taeh3_full.safetensors"
+DEROPE = [
+    {"path": "vae_approx/" + TAE, "size": 22709752, "verify_sha256": True,
+     "sha256": "4fd022bfcab08772fe0536b17ea1a3bbb5625be11e397868d1c5d891863d4c13",
+     "source_url": "https://raw.githubusercontent.com/madebyollin/taehv/"
+                   "9055eee0391548d1787938d040a161cbe396bf98/safetensors/taeh3.safetensors"},
+    {"path": "loras/" + DMAD, "size": 366647000, "verify_sha256": True,
+     "sha256": "ddfdd94f4c9a0f32bf3649bb8e98ca20db572e4db6bcd9cca546a5b33ea32d11",
+     "source_url": "https://huggingface.co/Kijai/MiniMax-H3-experimental/resolve/"
+                   "43680538b2fc75274b1852b41b1e9cc7956b5dfb/loras/" + DMAD},
+]
 VAE = "minimax_h3_video_vae_fp16.safetensors"
 AUDIO = "minimax_h3_audio_vae_fp32.safetensors"
 CLIP = "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
@@ -26,16 +39,35 @@ ADAPTERS = [
 ]
 
 
-def select(mode):
-    if mode not in ("base", "swap", "all"):
-        raise ValueError("H3_FOXHUNTER_MODE must be base, swap or all")
+def anime_variants(mode, variant=None):
+    if mode not in ("base", "swap", "all", "anime"):
+        raise ValueError("H3_FOXHUNTER_MODE must be base, swap, all or anime")
+    variant = variant or ("i2v" if mode == "anime" else "off")
+    if variant == "off" and mode != "anime":
+        return ()
+    if variant not in ("i2v", "r2v", "both"):
+        raise ValueError("H3_ANIME_MODEL must be i2v, r2v or both (off only outside anime mode)")
+    return ("i2v", "r2v") if variant == "both" else (variant,)
+
+
+def select(mode, anime=None):
+    variants = anime_variants(mode, anime)
     base = json.loads((ROOT/"manifests/foxhunter_models.json").read_text(encoding="utf-8"))
-    if mode == "base":
+    if mode == "base" and not variants:
         return base
-    official = json.loads((ROOT/"manifests/minimax_h3_r2v.json").read_text(encoding="utf-8"))
-    # All four official files were checked against the FoxHunter Comfy-Org revision.
-    files = {f["path"]: f for f in base["files"]} if mode == "all" else {}
-    for item in official["files"] + ADAPTERS:
+    assets = list(base["files"]) if mode in ("all", "base") else []
+    # Official weights share the FoxHunter Comfy-Org revision, including the
+    # text encoder and both VAEs. Never download a second copy for comparison.
+    for branch in ("r2v", "i2v"):
+        if branch in variants or (branch == "r2v" and mode in ("all", "swap")):
+            path = ROOT / f"manifests/minimax_h3_{branch}.json"
+            assets.extend(json.loads(path.read_text(encoding="utf-8"))["files"])
+    if mode in ("all", "swap"):
+        assets.extend(ADAPTERS)
+    if "i2v" in variants:
+        assets.extend(DEROPE)
+    files = {}
+    for item in assets:
         if item["path"] in files and files[item["path"]]["sha256"] != item["sha256"]:
             raise ValueError("Conflicting shared FoxHunter model: " + item["path"])
         files[item["path"]] = item
@@ -45,8 +77,9 @@ def select(mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", required=True)
+    parser.add_argument("--anime")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    manifest = select(args.mode)
+    manifest = select(args.mode, args.anime)
     args.output.write_text(json.dumps(manifest), encoding="utf-8")
     print(f"[foxhunter] {args.mode}: {manifest['total_bytes']/1e9:.2f} GB + optional LoRA")

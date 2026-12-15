@@ -10,6 +10,23 @@ from pathlib import Path
 from verify_foxhunter import REQUIRED_CUSTOM_TYPES
 from build_foxhunter_extend import build as build_extend
 from build_foxhunter_swap import build as build_swap
+from build_foxhunter_anime import build as build_anime, FILES
+
+
+def check_anime(graph, registered):
+    for node in graph["nodes"]:
+        schema = registered[node["type"]]
+        inputs = schema["input"]
+        ports = {**inputs.get("required", {}), **inputs.get("optional", {})}
+        for port in node["inputs"]:
+            name = port["name"]
+            # Comfy V3 autogrow inputs are expanded by the frontend.
+            if name == "ref_images.ref_image_0" and "ref_images" in ports:
+                continue
+            if name not in ports or port["type"] not in ports[name][0].split(","):
+                raise ValueError(f"Unexpected input {node['type']}.{name}: {ports.get(name)}")
+        if [out["type"] for out in node["outputs"]] != schema["output"]:
+            raise ValueError(f"Unexpected outputs {node['type']}: {schema['output']}")
 
 
 def main() -> None:
@@ -23,6 +40,8 @@ def main() -> None:
     needed = {node["type"] for node in workflow["nodes"]}
     needed.update(node["type"] for node in build_extend()["nodes"])
     needed.update(node["type"] for node in build_swap(with_lips=True)["nodes"])
+    anime = [build_anime(variant) for variant in FILES]
+    needed.update(node["type"] for graph in anime for node in graph["nodes"])
     for graph in workflow["definitions"]["subgraphs"]:
         needed.update(node["type"] for node in graph["nodes"])
     needed -= subgraph_ids | {"MarkdownNote", "Note"}
@@ -30,6 +49,8 @@ def main() -> None:
     if missing:
         raise SystemExit("[foxhunter] missing runtime node registrations: " + ", ".join(missing))
     assert REQUIRED_CUSTOM_TYPES <= registered.keys()
+    for graph in anime:
+        check_anime(graph, registered)
     print(f"[foxhunter] all {len(needed)} executable node IDs registered")
 
 

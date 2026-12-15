@@ -9,9 +9,47 @@ tags. Choose the workflows at Pod start:
 | `all` (default) | 00, 01 and 02 | 62.87 GB |
 | `base` | 00 and 01 only | 34.33 GB |
 | `swap` | 02 only, no Eros / Mystic / RIFE download | 44.84 GB |
+| `anime` | 03A only by default (no private LoRA, Eros or RIFE) | 42.86 GB |
 
 Shared Qwen and audio VAE weights are only fetched once in `all`. Choose the mode
 before creating a fresh ephemeral Pod. The startup script does not delete saved user workflows.
+
+## 03 Anime Studio（任意）
+
+既存のライセンス設定はそのまま、03Aだけ試す場合は以下を指定。既存の
+`all` / `base` / `swap` に追加する場合はモードを変えず、2行目だけ指定する。
+未指定の既存モードでは03のモデルを追加取得しない。
+
+```dotenv
+H3_FOXHUNTER_MODE=anime
+H3_ANIME_MODEL=i2v
+```
+
+| H3_ANIME_MODEL | 追加するワークフロー | anime単独のモデル合計 |
+|---|---|---:|
+| `i2v` | 03A：FL2VA。画像が冒頭の構図。FastDerope切替あり | 42.86 GB |
+| `r2v` | 03B：Ref2VA。画像はキャラ参照。開始画は自由 | 42.47 GB |
+| `both` | 03A＋03B。Qwen・VAEは共用 | 63.83 GB |
+
+1. 線と影の境界が明瞭なセル画を読み込み、映像・環境音・音楽の欄を編集。
+   まずは0.5 MP、5秒指定（124フレーム、約5.17秒）、固定Seedで実行する。
+   生成サイズは入力比率を基に32の倍数、長さは17n+5フレームに丸める。
+2. 一度の本生成（公式INT8 ConvRot、Euler / simple 20 steps、FP16映像VAE）で
+   `output/FoxHunter/Anime/` にRAWとFINALの音声付きMP4を保存。
+   RAWもH.264圧縮済み。両方24 fps、同じ音声。RIFEと拡大処理は入れていない。
+3. FINALは[Anime Cadence](https://github.com/tazmannner/ComfyUI-H3-AnimeCadence)
+   のauto・sharpest・followでコマを選び、Satsueiで線・光・粒子を調整する。
+   followは初回にRAFT Smallの重みを取得する場合があり、使えない場合はOpenCVに切り替わる。
+   動きがカクつく場合はcameraをsmoothに、線や発光が強い場合は撮影ノードをバイパス。
+4. 03Aで速い動きがにじむ場合だけ「仕上げ」内のFastDeropeをON。
+   [FastDerope](https://github.com/tazmannner/ComfyUI-H3-FastDerope)と
+   [MAINodes](https://github.com/matlowai/ComfyUI-MAINodes)で動きの速い区間を広げ、
+   DMADで再描画し、元の尺に戻す。専用TAEとDMADは03A起動時に取得、OFFなら補正処理は走らない。
+   ONでは全区間が対象になることもあり、長尺や高解像度では時間・VRAM消費に注意。
+   Ref2VAにはFL2VA用の再描画を適用しない。
+
+00〜02に両方足すと合計約84.23 GB（別途コンテナ、作業領域、出力、任意LoRA）。
+既存の00のAnime Cadenceとは登録名を分離している。
 
 ## What is included in 00 / 01
 
