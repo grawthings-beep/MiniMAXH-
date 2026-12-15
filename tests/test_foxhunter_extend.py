@@ -47,7 +47,7 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.nodes[15]["type"], "FoxHunterVideoTail")
         self.assertEqual(self.nodes[15]["widgets_values"], [22, 0.6, "MASK_39", "MP4"])
         self.assertEqual(self.nodes[52]["widgets_values"], ["AUTO", True])
-        self.assertEqual(self.source(52, "samples"), (41, 0))
+        self.assertEqual(self.source(52, "samples"), (62, 0))
         self.assertEqual(self.source(15, "video"), (1, 0))
         self.assertEqual(self.nodes[6]["properties"]["h3_prompt_ide_mode"], "i2va")
         self.assertNotIn("<Picture 2>", self.nodes[6]["widgets_values"][0])
@@ -65,7 +65,7 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.source(41, "guider"), (38, 0))
         self.assertEqual(self.source(41, "latent_image"), (37, 1))
         self.assertEqual(self.nodes[5]["widgets_values"], [42, "fixed"])
-        self.assertEqual(sum(n["type"] == "SamplerCustomAdvanced" for n in self.nodes.values()), 1)
+        self.assertEqual(sum(n["type"] == "SamplerCustomAdvanced" for n in self.nodes.values()), 2)
         self.assertEqual(self.nodes[52]["type"], "FoxHunterAppendVideo")
         self.assertEqual(self.source(52, "source"), (15, 0))
         self.assertEqual(self.source(52, "images"), (42, 0))
@@ -74,6 +74,23 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.source(26, "values.b"), (15, 3))
         self.assertFalse(any(n["type"] in ("ImageBatch", "GetVideoComponents", "AudioConcat")
                              for n in self.nodes.values()))
+
+    def test_lazy_upscale_and_high_resolution_guide(self):
+        self.assertEqual(self.nodes[54]["widgets_values"], [True, 1.6])
+        self.assertEqual(self.nodes[55]["widgets_values"], ["LBH 2D", 1])
+        self.assertEqual(self.nodes[59]["widgets_values"], ["euler"])
+        self.assertEqual(self.nodes[60]["widgets_values"], [4, 0.35])
+        for target, name, origin, slot in [
+            (54,"source",15,0), (54,"guide",15,1), (56,"model",55,0), (56,"samples",41,0),
+            (56,"width",54,0), (56,"height",54,1), (57,"positive",36,0), (57,"latent",56,0),
+            (57,"source",15,0), (57,"audio",15,2), (58,"conditioning",57,0), (58,"model",20,0),
+            (61,"latent_image",57,1), (61,"guider",58,0), (61,"noise",5,0), (61,"sampler",59,0),
+            (61,"sigmas",60,0), (62,"run_refine",54,2), (62,"baseline",41,0), (62,"refined",61,0),
+            (42,"samples",62,0), (43,"samples",62,0), (52,"samples",62,0),
+        ]:
+            self.assertEqual(self.source(target, name), (origin, slot), (target, name))
+        self.assertEqual(self.nodes[61]["outputs"][0]["links"], [
+            next(i["link"] for i in self.nodes[62]["inputs"] if i["name"] == "refined")])
 
     def test_actual_overlap_and_audio_timebase(self):
         # Only expressions created by our own Python builder; no imported workflow text.
@@ -93,5 +110,8 @@ class FoxHunterExtendTests(unittest.TestCase):
         files = json.loads((ROOT / "manifests/foxhunter_models.json").read_text(encoding="utf-8"))["files"]
         for key in [18, 19, 21, 22, 23]:
             self.assertTrue(any(f["path"].endswith("/"+self.nodes[key]["widgets_values"][0]) for f in files))
+        for method in ("2d", "3d"):
+            self.assertTrue(any(f["path"].endswith(f"minimax_h3_latent_upscaler_{method}_conv_v1_bf16.safetensors")
+                                for f in files))
         self.assertIn("build_foxhunter_extend.py", (ROOT / "scripts/entrypoint_foxhunter.sh").read_text())
         self.assertIn("build_extend()", (ROOT / "scripts/check_foxhunter_object_info.py").read_text())

@@ -23,8 +23,26 @@ try:
               "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.5}},
         "3": {"class_type": "FoxHunterVideoTail",
               "inputs": {"video": ["1", 0], "frames": 56, "megapixels": 0.5}},
+        # Test the actual Comfy lazy scheduler: an unnecessary LBH call must
+        # not run (there are no weights in the build image). Exercise both
+        # outcomes with H3 AV placeholders of the same temporal length.
+        "12": {"class_type": "FoxHunterExtendPlan",
+               "inputs": {"source": ["2", 0], "guide": ["2", 1], "enabled": True, "max_mp": 1.6}},
+        "13": {"class_type": "EmptyMiniMaxH3LatentAV",
+               "inputs": {"width": 96, "height": 64, "length": 56}},
+        "14": {"class_type": "FoxHunterUpscaleChoice",
+               "inputs": {"method": "LBH 2D", "sharpness_2d": 1}},
+        "15": {"class_type": "FoxHunterUpscale",
+               "inputs": {"model": ["14", 0], "samples": ["13", 0], "width": 192, "height": 128}},
+        "16": {"class_type": "FoxHunterExtendSelect",
+               "inputs": {"run_refine": ["12", 2], "baseline": ["13", 0], "refined": ["15", 0]}},
+        "17": {"class_type": "EmptyMiniMaxH3LatentAV",
+               "inputs": {"width": 64, "height": 32, "length": 56}},
+        "18": {"class_type": "FoxHunterExtendSelect",
+               "inputs": {"run_refine": True, "baseline": ["17", 0], "refined": ["16", 0]}},
         "4": {"class_type": "FoxHunterAppendVideo",
               "inputs": {"source": ["2", 0], "images": ["3", 1], "audio": ["3", 2],
+                         "samples": ["18", 0], "save_handoff": False,
                          "seam_mode": "STRONG"}},
         "8": {"class_type": "FoxHunterVideoTail",
               "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.6,
@@ -68,7 +86,7 @@ try:
                                      "-show_entries", "stream=nb_frames", "-of", "csv=p=0", str(path)])
     assert int(count) == 21 * 24 + 56 - 22
     path.unlink()
-    print("[foxhunter] CPU LoadVideo -> tail -> join: 538 frames verified")
+    print("[foxhunter] CPU LoadVideo -> tail -> lazy LBH gate -> join: 538 frames verified")
     path39 = path.parent / Path(record["outputs"]["9"]["images"][0]["filename"]).name
     count39 = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
                                        "-show_entries", "stream=nb_frames", "-of", "csv=p=0", str(path39)])

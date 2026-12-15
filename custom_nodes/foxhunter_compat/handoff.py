@@ -99,14 +99,39 @@ class FoxHunterMotionContext:
                              "source": ("FOX_SOURCE",)}, "optional": {"audio": ("AUDIO",)}}
 
     def apply_context(self, positive, latent, vae, audio_vae, image, source, audio=None):
+        if source.handoff != "MP4" and source.method == "MASK_39":
+            video_z, audio_z = read_tail(source.handoff)
+            if video_z.shape[-2:] == latent["samples"].tensors[0].shape[-2:]:
+                return positive, freeze_prefix(latent, video_z, audio_z)
+            print("[FoxHunter] Handoff dimensions differ for this pass; using MP4 tail", flush=True)
+        if image is None:
+            # Rebuild the guide at the actual second-pass size. Reusing the
+            # first-pass keyframe or noise_mask would carry the wrong grid.
+            import torch
+            from .extend import read_video
+            h, w = latent["samples"].tensors[0].shape[-2:]
+            pixels = read_video(source, w * 16, h * 16, count=source.overlap, end=source.frames)
+            image = torch.from_numpy(pixels.copy()).float().div_(255)
         if source.method == "GUIDE":
             from comfy_extras.nodes_minimax_h3 import MiniMaxH3AddGuide
             guided = MiniMaxH3AddGuide.execute(positive, latent, 0, vae, audio_vae, image, audio)
             return guided[0], latent
-        if source.handoff != "MP4":
-            video_z, audio_z = read_tail(source.handoff)
-        else:
-            from comfy_extras.nodes_minimax_h3 import _encode_ref_audio
-            video_z = vae.encode(image[..., :3])
-            audio_z = _encode_ref_audio(audio_vae, audio)[0] if audio is not None else None
+        from comfy_extras.nodes_minimax_h3 import _encode_ref_audio
+        video_z = vae.encode(image[..., :3])
+        audio_z = _encode_ref_audio(audio_vae, audio)[0] if audio is not None else None
         return positive, freeze_prefix(latent, video_z, audio_z)
+
+
+class FoxHunterRefineContext(FoxHunterMotionContext):
+    FUNCTION = "refine_context"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        ports = super().INPUT_TYPES()
+        del ports["required"]["image"]
+        return ports
+
+    def refine_context(self, positive, latent, vae, audio_vae, source, audio=None):
+        clean = dict(latent)
+        clean.pop("noise_mask", None)
+        return self.apply_context(positive, clean, vae, audio_vae, None, source, audio)

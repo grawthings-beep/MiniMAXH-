@@ -1,4 +1,4 @@
-"""Build a portable single-pass extension graph, using only the FoxHunter image."""
+"""Build FoxHunter continuation with an optional, source-matched LBH pass."""
 from __future__ import annotations
 
 import argparse
@@ -76,15 +76,23 @@ def build():
     add(15, "FoxHunterVideoTail", "② 動きの引継ぎ  /  解像度上限（MP）", 248, [22, 0.6, "MASK_39", "MP4"],
         ["source:FOX_SOURCE", "guide:IMAGE", "guide_audio:AUDIO", "overlap:INT"], ["video:VIDEO"])
     wire(1, 15, "video")
-    add(2, "MarkdownNote", "長尺の使い方", 248, [
-        "### 動画は左上の Load Video だけに入れます。\\n"
-        "MASK_39＝末尾39枚固定。handoff は MP4 または同じ動画の保存データ。\\n"
-        "GUIDE＝従来方式（MP4）。frames は GUIDE のみ有効（1 / 5 / 22 / 39 / 56）。\\n"
-        "megapixels＝生成時の解像度上限。完成動画は元の縦横サイズ・24 fps。\\n\\n"
+    add(54, "FoxHunterExtendPlan", "③ 続きのAIアップスケール  ·  ON / OFF", 176, [True, 1.6],
+        ["width:INT", "height:INT", "run_refine:BOOLEAN"], ["source:FOX_SOURCE", "guide:IMAGE"])
+    wire(15, 54, "source")
+    wire((15, 1), 54, "guide")
+    add(55, "FoxHunterUpscaleChoice", "00と同じLBH  ·  シャープさは2Dのみ", 118,
+        ["LBH 2D", 1], ["FOX_UPSCALE"])
+    add(2, "MarkdownNote", "長尺の使い方", 342, [
+        "### 動画は左上の Load Video だけに入れます。\n"
+        "MASK_39＝末尾39枚固定。handoff は MP4 または同じ動画の保存データ。\n"
+        "GUIDE＝従来方式（MP4）。frames は GUIDE のみ有効（1 / 5 / 22 / 39 / 56）。\n"
+        "megapixels＝1段目、max_mp＝2段目の目安。完成動画は元の縦横サイズ・24 fps。\n\n"
+        "③ ON：元動画のサイズまで続きだけを拡大。1段目が同じサイズなら自動省略。\n"
+        "OFF：従来の1パス。OOMならmax_mpか追加秒数を下げます。\n\n"
         "重複分は自動除去、音は20msクロスフェード。次回は完成MP4を左上に入れ直します。\n"
         "右端 08 の seam_mode で継ぎ目補正を切り替えます（既定 AUTO）。"])
     column("02   /   任意の元絵と尺", 620, "#287962")
-    add(3, "MiniMaxH3MediaLoader", "③ キャラ元絵だけ  ·  動画は入れない", 570,
+    add(3, "MiniMaxH3MediaLoader", "④ キャラ元絵だけ  ·  動画は入れない", 570,
         ["[]", None, None, ""], ["references:H3_REFS"])
     add(8, "MarkdownNote", "A / B   比較方法", 200, [
         "### A：空または画像 OFF ／ B：元絵を1枚追加して ON\\n"
@@ -132,7 +140,7 @@ def build():
         ["qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax", "default"], ["CLIP"])
     add(22, "VAELoader", "Video VAE", 92, ["minimax_h3_video_vae_int8_convrot.safetensors"], ["VAE"])
     add(23, "VAELoader", "Audio VAE", 92, ["minimax_h3_audio_vae_fp32.safetensors"], ["VAE"])
-    column("06   /   生成  ·  1パス", 422, "#674e82")
+    column("06   /   続きの生成  ·  1段目", 422, "#674e82")
     add(36, "MiniMaxH3ReferenceToVideo", "1＝ガイド先頭  /  2＝元絵（任意）", 390,
         ["", 512, 896, 124, "match"], ["positive:CONDITIONING", "LATENT"],
         ["clip:CLIP", "vae:VAE", "audio_vae:VAE", "ref_images.ref_image_0:IMAGE",
@@ -159,10 +167,38 @@ def build():
     for source, name in [(5, "noise"), (38, "guider"), (39, "sampler"), (40, "sigmas"), ((37, 1), "latent_image")]:
         wire(source, 41, name)
 
-    column("07   /   重複を除去して連結", 408, "#43566b")
+    column("07   /   続きのみ  ·  AI拡大", 474, "#72522c")
+    add(56, "FoxHunterUpscale", "LBH  ·  元動画サイズに合わせる", 162, [1280, 960],
+        ["LATENT"], ["model:FOX_UPSCALE", "samples:LATENT", "@width:INT", "@height:INT"])
+    for source, name in [(55, "model"), (41, "samples"), (54, "width"), ((54, 1), "height")]:
+        wire(source, 56, name)
+    add(57, "FoxHunterRefineContext", "元動画の末尾を2段目の解像度で再設定", 205, [],
+        ["positive:CONDITIONING", "LATENT"], ["positive:CONDITIONING", "latent:LATENT", "vae:VAE",
+                                               "audio_vae:VAE", "source:FOX_SOURCE", "audio:AUDIO"])
+    # Use the original conditioning. Node 37 has a low-res keyframe.
+    for source, name in [(36, "positive"), (56, "latent"), (22, "vae"), (23, "audio_vae"),
+                         (15, "source"), ((15, 2), "audio")]:
+        wire(source, 57, name)
+    add(58, "BasicGuider", "2段目  ·  Guidance", 98, [], ["GUIDER"], ["model:MODEL", "conditioning:CONDITIONING"])
+    wire(20, 58, "model")
+    wire(57, 58, "conditioning")
+    add(59, "KSamplerSelect", "2段目  ·  Euler", 95, ["euler"], ["SAMPLER"])
+    add(60, "FoxHunterRefineSigmas", "開始σ  ·  ノイズが多い場合は0.25", 140,
+        [4, 0.35], ["SIGMAS"], ["model:MODEL"])
+    wire(20, 60, "model")
+    add(61, "SamplerCustomAdvanced", "2段目  ·  映像＋音声", 176, [],
+        ["output:LATENT", "denoised_output:LATENT"],
+        ["noise:NOISE", "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS", "latent_image:LATENT"])
+    for source, name in [(5, "noise"), (58, "guider"), (59, "sampler"), (60, "sigmas"), ((57, 1), "latent_image")]:
+        wire(source, 61, name)
+    add(62, "FoxHunterExtendSelect", "③ OFF・拡大不要時は2段目をスキップ", 132, [],
+        ["LATENT"], ["run_refine:BOOLEAN", "baseline:LATENT", "refined:LATENT"])
+    wire((54, 2), 62, "run_refine")
+    wire(41, 62, "baseline")
+    wire(61, 62, "refined")
     for key, kind, typ, vae in [(42, "VAEDecode", "IMAGE", 22), (43, "VAEDecodeAudio", "AUDIO", 23)]:
         add(key, kind, typ + " Decode", 91, [], [typ], ["samples:LATENT", "vae:VAE"])
-        wire(41, key, "samples")
+        wire(62, key, "samples")
         wire(vae, key, "vae")
     column("08   /   継ぎ目補正と完成動画", 540, "#287962")
     add(53, "MarkdownNote", "継ぎ目の設定  ·  CPU処理", 222, [
@@ -173,11 +209,11 @@ def build():
         "映像の一致度が低い場合は補正を見送ります。尺はどのモードでも同じ。"])
     add(52, "FoxHunterAppendVideo", "継ぎ目補正  ·  全編 ＋ 続き  ·  MP4  ·  24 fps", 960, ["AUTO", True],
         inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO", "samples:LATENT"])
-    wire(41, 52, "samples")
+    wire(62, 52, "samples")
     wire(15, 52, "source")
     wire(42, 52, "images")
     wire(43, 52, "audio")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=3, version=0.4,
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=4, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

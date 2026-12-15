@@ -260,16 +260,72 @@ class FoxHunterVideoTail:
         if handoff != "MP4":
             if method != "MASK_39":
                 raise ValueError("Handoff利用時は MASK_39 を選択してください。")
-            width, height = tails.read_tail(handoff, dimensions_only=True)
-            if (min(width, height) < 32 or width % 32 or height % 32
-                    or abs(width * src.height / (height * src.width) - 1) > 0.08):
+            hw, hh = tails.read_tail(handoff, dimensions_only=True)
+            if (min(hw, hh) < 32 or hw % 32 or hh % 32
+                    or abs(hw * src.height / (hh * src.width) - 1) > 0.08):
                 raise ValueError("元動画と Handoff の縦横比が違います。MP4 または対応するデータを選択してください。")
-            if width * height > megapixels * 1e6 + 16 * (width + height):
-                raise ValueError(f"Handoff は {width}x{height} です。megapixels 上限を上げるか MP4 を選択してください。")
+            # A Final handoff can be larger than the first pass. Keep its name
+            # for the matching refinement pass, not its VRAM footprint here.
+            if hw * hh <= megapixels * 1e6 + 16 * (hw + hh):
+                width, height = hw, hh
         images, pcm = read_tail(src, width, height)
         audio = None if pcm is None else {
             "waveform": torch.from_numpy(pcm.T.copy()).unsqueeze(0), "sample_rate": RATE}
         return src, torch.from_numpy(images.copy()).float().div_(255), audio, src.overlap
+
+
+class FoxHunterExtendPlan:
+    CATEGORY = "FoxHunter/extend"
+    FUNCTION = "plan"
+    RETURN_TYPES = ("INT", "INT", "BOOLEAN")
+    RETURN_NAMES = ("width", "height", "run_refine")
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "source": ("FOX_SOURCE",), "guide": ("IMAGE",),
+            "enabled": ("BOOLEAN", {"default": True}),
+            "max_mp": ("FLOAT", {"default": 1.6, "min": 0.1, "max": 4.0, "step": 0.05,
+                                 "tooltip": "2段目の目標MP上限。出力MP4は元動画と同じ寸法。"}),
+        }}
+
+    def plan(self, source, guide, enabled, max_mp):
+        h, w = guide.shape[1:3]
+        # Match the source, never multiply the previous extension's resolution.
+        scale = min(1., (max_mp * 1e6 / (source.width * source.height)) ** .5)
+        width, height = (max(32, round(d * scale / 32) * 32) for d in (source.width, source.height))
+        active = enabled and width >= w and height >= h and (width, height) != (w, h)
+        if not active:
+            width, height = w, h
+        print(f"[FoxHunter] Extend LBH={'ON' if active else 'SKIP'}: {w}x{h} -> {width}x{height}; "
+              f"MP4={source.width}x{source.height}", flush=True)
+        return width, height, active
+
+
+class FoxHunterExtendSelect:
+    """A single lazy gate upstream of both decoders and the next handoff."""
+    CATEGORY = "FoxHunter/extend"
+    FUNCTION = "select"
+    RETURN_TYPES = ("LATENT",)
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"run_refine": ("BOOLEAN", {"forceInput": True}),
+                             "baseline": ("LATENT",), "refined": ("LATENT", {"lazy": True})}}
+
+    def check_lazy_status(self, run_refine, baseline, refined=None):
+        return ["refined"] if run_refine and refined is None else []
+
+    def select(self, run_refine, baseline, refined=None):
+        if not run_refine:
+            return (baseline,)
+        if refined is None:
+            raise ValueError("Missing FoxHunter refinement")
+        before, sound = baseline["samples"].tensors
+        after, refined_sound = refined["samples"].tensors
+        if before.shape[:3] != after.shape[:3] or sound.shape != refined_sound.shape:
+            raise ValueError("Upscale changed the H3 video or audio length")
+        return (refined,)
 
 
 class FoxHunterAppendVideo:

@@ -9,10 +9,27 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "custom_nodes"))
-from foxhunter_compat import NODE_CLASS_MAPPINGS, handoff, refine
+from foxhunter_compat import NODE_CLASS_MAPPINGS, handoff, refine, extend
 
 
 class GraphTests(unittest.TestCase):
+    def test_source_sized_pass_and_lazy_bypass(self):
+        plan = NODE_CLASS_MAPPINGS["FoxHunterExtendPlan"]().plan
+        switch = NODE_CLASS_MAPPINGS["FoxHunterExtendSelect"]()
+        self.assertTrue(switch.INPUT_TYPES()["required"]["refined"][1]["lazy"])
+        guide = SimpleNamespace(shape=(39, 1024, 576, 3))
+        src = SimpleNamespace(width=896, height=1632)
+        self.assertEqual(plan(src, guide, True, 1.6), (896, 1632, True))
+        self.assertEqual(plan(src, guide, False, 1.6), (576, 1024, False))
+        self.assertEqual(plan(src, guide, True, 0.4), (576, 1024, False))
+        full = SimpleNamespace(shape=(39, 1632, 896, 3))
+        self.assertEqual(plan(src, full, True, 1.6), (896, 1632, False))
+        w, h, active = plan(SimpleNamespace(width=2160, height=3840), guide, True, 1.6)
+        self.assertTrue(active and w % 32 == h % 32 == 0 and w*h < 1_700_000)
+        self.assertEqual(switch.check_lazy_status(False, guide), [])
+        self.assertEqual(switch.check_lazy_status(True, guide), ["refined"])
+        self.assertIs(switch.select(False, guide)[0], guide)
+
     def test_handoffs_and_refinement(self):
         g = json.loads((ROOT / "workflows/foxhunter_seed_hunter_v3.json").read_text(encoding="utf-8"))
         nodes = {n["id"]: n for n in g["nodes"]}
@@ -82,3 +99,75 @@ class TensorTests(unittest.TestCase):
         self.t.testing.assert_close(s, self.t.tensor([.35, .2625, .175, .0875, 0]))
         with self.assertRaises(ValueError):
             schedule(None, 2, .858)
+
+    def test_refined_latent_keeps_time_and_high_res_handoff(self):
+        context = handoff.FoxHunterRefineContext()
+        high = {"samples": AV([self.t.randn(1, 24, 37, 8, 12), self.a]), "noise_mask": "stale"}
+        gate = extend.FoxHunterExtendSelect()
+        self.assertIs(gate.select(True, self.empty, high)[0], high)
+        with self.assertRaises(ValueError):
+            gate.select(True, self.empty, {"samples": AV([self.v[:, :, :-1], self.a])})
+        with tempfile.TemporaryDirectory() as tmp, patch.object(handoff, "directory", return_value=Path(tmp)):
+            name = handoff.save_tail(high, "Final")
+            source = SimpleNamespace(method="MASK_39", handoff=name)
+            with patch.object(extend, "read_video", side_effect=AssertionError("expected direct handoff")):
+                _, result = context.refine_context("keep", high, None, None, source)
+            self.assertTrue(self.t.equal(result["samples"].tensors[0][:, :, :12],
+                                         high["samples"].tensors[0][:, :, -12:]))
+            self.assertEqual(result["noise_mask"].tensors[0].shape[-2:], (8, 12))
+            self.assertFalse(result["noise_mask"].tensors[1][..., :65].any())
+            self.assertEqual(high["noise_mask"], "stale")
+
+    def test_final_handoff_does_not_force_full_size_first_pass(self):
+        import numpy as np
+        src = extend.Source(Path("unused.mp4"), (), 896, 1632, 124, 39, False, 0., {})
+        video = SimpleNamespace(get_stream_source=lambda: src.path)
+        def tail(source, width, height):
+            self.assertEqual((width, height), (576, 1056))
+            return np.zeros((39, height, width, 3), np.uint8), None
+        with patch.object(extend, "inspect_source", return_value=src), \
+                patch.object(handoff, "read_tail", return_value=(896, 1632)), \
+                patch.object(extend, "read_tail", side_effect=tail):
+            source, guide, _, _ = extend.FoxHunterVideoTail().extract(video, 22, .6, "MASK_39", "Final")
+        self.assertEqual(source.handoff, "Final")
+        self.assertEqual(extend.FoxHunterExtendPlan().plan(source, guide, True, 1.6), (896, 1632, True))
+        # Small stand-ins for the two canvases demonstrate the first-pass
+        # fallback without allocating two full-size AV tensors.
+        h3 = SimpleNamespace(_encode_ref_audio=None)
+        high = self.t.zeros(1, 24, 12, 8, 12)
+        with patch.dict(sys.modules, {"comfy_extras": SimpleNamespace(), "comfy_extras.nodes_minimax_h3": h3}), \
+                patch.object(handoff, "read_tail", return_value=(high, self.a[..., :65])):
+            vae = SimpleNamespace(encode=lambda image: self.v[:, :, :12])
+            _, out = handoff.FoxHunterMotionContext().apply_context("p", self.empty, vae, None, guide, source)
+            self.assertTrue(self.t.equal(out["samples"].tensors[0][:, :, :12], self.v[:, :, :12]))
+            self.assertTrue(out["noise_mask"].tensors[1].all())
+
+    def test_refine_rebuilds_mask_and_guide_from_original_tail(self):
+        import numpy as np
+        calls = []
+        def encode(image):
+            calls.append(tuple(image.shape))
+            return self.v[:, :, :12]
+        def guide(positive, latent, index, vae, audio_vae, image, audio):
+            self.assertEqual(index, 0)
+            self.assertNotIn("noise_mask", latent)
+            vae.encode(image)
+            return (positive + " guided",)
+        h3 = SimpleNamespace(MiniMaxH3AddGuide=SimpleNamespace(execute=guide),
+                             _encode_ref_audio=lambda vae, audio: (self.a[..., :65], None))
+        context = handoff.FoxHunterRefineContext()
+        vae = SimpleNamespace(encode=encode)
+        with patch.dict(sys.modules, {"comfy_extras": SimpleNamespace(), "comfy_extras.nodes_minimax_h3": h3}):
+            for method, count in (("GUIDE", 22), ("MASK_39", 39)):
+                source = SimpleNamespace(method=method, handoff="MP4", overlap=count, frames=1345)
+                pixels = np.zeros((count, 64, 96, 3), dtype=np.uint8)
+                with patch.object(extend, "read_video", return_value=pixels) as read:
+                    pos, out = context.refine_context("base", dict(self.empty, noise_mask="old"),
+                                                      vae, None, source, audio={})
+                    read.assert_called_once_with(source, 96, 64, count=count, end=1345)
+                self.assertEqual(calls[-1], (count, 64, 96, 3))
+                if method == "GUIDE":
+                    self.assertEqual(pos, "base guided")
+                else:
+                    self.assertFalse(out["noise_mask"].tensors[0][:, :, :12].any())
+                    self.assertFalse(out["noise_mask"].tensors[1][..., :65].any())

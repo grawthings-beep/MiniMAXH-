@@ -13,8 +13,8 @@ from build_foxhunter_swap import build as build_swap
 from build_foxhunter_anime import build as build_anime, FILES
 
 
-def check_anime(graph, registered):
-    for node in graph["nodes"]:
+def check_ports(nodes, registered):
+    for node in nodes:
         schema = registered[node["type"]]
         inputs = schema["input"]
         ports = {**inputs.get("required", {}), **inputs.get("optional", {})}
@@ -38,7 +38,8 @@ def main() -> None:
     workflow = json.loads(args.workflow.read_text(encoding="utf-8"))
     subgraph_ids = {graph["id"] for graph in workflow["definitions"]["subgraphs"]}
     needed = {node["type"] for node in workflow["nodes"]}
-    needed.update(node["type"] for node in build_extend()["nodes"])
+    extend = build_extend()["nodes"]
+    needed.update(node["type"] for node in extend)
     needed.update(node["type"] for node in build_swap(with_lips=True)["nodes"])
     anime = [build_anime(variant) for variant in FILES]
     needed.update(node["type"] for graph in anime for node in graph["nodes"])
@@ -49,8 +50,9 @@ def main() -> None:
     if missing:
         raise SystemExit("[foxhunter] missing runtime node registrations: " + ", ".join(missing))
     assert REQUIRED_CUSTOM_TYPES <= registered.keys()
+    check_ports((node for node in extend if 54 <= node["id"] <= 62), registered)
     for graph in anime:
-        check_anime(graph, registered)
+        check_ports(graph["nodes"], registered)
     print(f"[foxhunter] all {len(needed)} executable node IDs registered")
 
 

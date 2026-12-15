@@ -3,8 +3,8 @@
 This avoids installing the entire Easy-Use pack (and its unrelated diffusion
 dependencies) into the isolated FoxFur container.
 """
-from .extend import FoxHunterAppendVideo, FoxHunterVideoTail
-from .handoff import FoxHunterMotionContext, FoxHunterSaveTail
+from .extend import FoxHunterAppendVideo, FoxHunterVideoTail, FoxHunterExtendPlan, FoxHunterExtendSelect
+from .handoff import FoxHunterMotionContext, FoxHunterSaveTail, FoxHunterRefineContext
 from .refine import FoxHunterRefineSigmas, FoxHunterUpscaleChoice, FoxHunterUpscale
 from .swap import FoxHunterSwapClip, FoxHunterSwapPrompt
 
@@ -52,6 +52,9 @@ NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
                        "FoxHunterAnimeCanvas": FoxHunterAnimeCanvas,
                        "FoxHunterDeropeSwitch": FoxHunterDeropeSwitch,
                        "FoxHunterMotionContext": FoxHunterMotionContext,
+                       "FoxHunterExtendPlan": FoxHunterExtendPlan,
+                       "FoxHunterExtendSelect": FoxHunterExtendSelect,
+                       "FoxHunterRefineContext": FoxHunterRefineContext,
                        "FoxHunterSaveTail": FoxHunterSaveTail,
                        "FoxHunterRefineSigmas": FoxHunterRefineSigmas,
                        "FoxHunterUpscaleChoice": FoxHunterUpscaleChoice,
