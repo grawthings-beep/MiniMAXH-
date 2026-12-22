@@ -1,0 +1,23 @@
+[
+  {
+    "path": "loras/MINIMAX/CUMSLIDER_LG_H3.safetensors",
+    "strength": -1.0,
+    "size": 38815360,
+    "sha256": "d08ac2a6f1a1794fa9d7515ccf0ea26bab78632564d6808e0d86d2f17e855020",
+    "source_url": "https://huggingface.co/Sentinel7/h3/resolve/1bd061f9b6259f2cb822b0336d645d41e86a71e4/2983776/3382694/CUMSLIDER_LG_H3.safetensors"
+  },
+  {
+    "path": "loras/MINIMAX/h3_ref2va_furrycumshot_v1-5_5900.safetensors",
+    "strength": 0.6,
+    "size": 149166200,
+    "sha256": "7701708ff0dba35591a6c534d50fce258d7eaeca1c8b67f411c3ff9ad253667c",
+    "source_url": "https://civitai.com/api/download/models/3242952?fileId=3125665"
+  },
+  {
+    "path": "loras/MINIMAX/PenisV2_minimax-h3_epoch60.safetensors",
+    "strength": 0.6,
+    "size": 77580008,
+    "sha256": "017dd1adddc1be3ec0605dd2e7de97138eb2c6c6ba24be402cf47f103ac1f1b3",
+    "source_url": "https://huggingface.co/Sentinel7/h3/resolve/1bd061f9b6259f2cb822b0336d645d41e86a71e4/2849923/3247473/PenisV2_minimax-h3_epoch60.safetensors"
+  }
+]

@@ -50,9 +50,15 @@ def anime_variants(mode, variant=None):
     return ("i2v", "r2v") if variant == "both" else (variant,)
 
 
-def select(mode, anime=None):
+def select(mode, anime=None, extra_loras="0"):
     variants = anime_variants(mode, anime)
+    if extra_loras not in ("0", "1"):
+        raise ValueError("H3_FOXHUNTER_EXTRA_LORAS must be 0 or 1")
     base = json.loads((ROOT/"manifests/foxhunter_models.json").read_text(encoding="utf-8"))
+    if extra_loras == "1" and mode in ("base", "all"):
+        extras = json.loads((ROOT/"manifests/foxhunter_extra_loras.json").read_text(encoding="utf-8"))
+        base["files"].extend(dict(item, verify_sha256=True) for item in extras)
+        base["total_bytes"] += sum(item["size"] for item in extras)
     if mode == "base" and not variants:
         return base
     assets = list(base["files"]) if mode in ("all", "base") else []
@@ -74,12 +80,40 @@ def select(mode, anime=None):
     return dict(base, files=list(files.values()), total_bytes=sum(f["size"] for f in files.values()))
 
 
+def seed_workflow(manifest):
+    """Populate only the shared loader. Keep new rows disabled until selected."""
+    workflow = json.loads((ROOT/"workflows/foxhunter_seed_hunter_v3.json").read_text(encoding="utf-8"))
+    loader = next(n for n in workflow["nodes"] if n["id"] == 554 and n["type"] == "PixaromaLoraLoader")
+    state = loader["widgets_values"][0]
+    for item in manifest["files"]:
+        if "strength" not in item or not item["path"].startswith("loras/MINIMAX/"):
+            continue
+        state["loras"].append(dict(
+            id="l" + item["sha256"][:8], name=item["path"].removeprefix("loras/"),
+            on=False, sm=item["strength"], sc=item["strength"], triggers=[], custom=[], at=True,
+        ))
+    loader["widgets_values_named"]["loras_ui"] = state
+    loader["properties"]["loraLoaderState"] = json.dumps(state, separators=(",", ":"))
+    loader["size"][1] = max(loader["size"][1], 96 + 40 * len(state["loras"]))
+    return workflow
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", required=True)
     parser.add_argument("--anime")
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--extra-loras", default="0", choices=["0", "1"])
+    parser.add_argument("--seed-workflow", type=Path)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    manifest = select(args.mode, args.anime)
-    args.output.write_text(json.dumps(manifest), encoding="utf-8")
-    print(f"[foxhunter] {args.mode}: {manifest['total_bytes']/1e9:.2f} GB + optional LoRA")
+    manifest = select(args.mode, args.anime, args.extra_loras)
+    if not args.output and not args.seed_workflow:
+        parser.error("specify --output or --seed-workflow")
+    if args.seed_workflow:
+        if args.mode not in ("base", "all"):
+            parser.error("--seed-workflow requires base or all")
+        args.seed_workflow.write_text(json.dumps(seed_workflow(manifest), ensure_ascii=False, indent=2) + "\n",
+                                      encoding="utf-8")
+    if args.output:
+        args.output.write_text(json.dumps(manifest), encoding="utf-8")
+        print(f"[foxhunter] {args.mode}: {manifest['total_bytes']/1e9:.2f} GB + optional LoRA")

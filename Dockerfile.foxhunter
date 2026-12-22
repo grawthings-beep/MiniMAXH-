@@ -75,6 +75,10 @@ RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \
       MINIMAX_H3_ENTRYPOINT_SMOKE=1 /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
     && test -f "${COMFYUI_ROOT}/user/default/workflows/02_FoxHunter_BFS_Character_Swap_v1.1.json" \
     && ACCEPT_MINIMAX_H3_LICENSE=1 MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY=1 \
+      H3_FOXHUNTER_MODE=base H3_FOXHUNTER_EXTRA_LORAS=1 MINIMAX_H3_ENTRYPOINT_SMOKE=1 \
+      /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
+    && grep -Fq 'CUMSLIDER_LG_H3.safetensors' "${COMFYUI_ROOT}/user/default/workflows/00_FoxFur_Seed_Hunter_v3.json" \
+    && ACCEPT_MINIMAX_H3_LICENSE=1 MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY=1 \
       H3_FOXHUNTER_MODE=anime H3_ANIME_MODEL=both MINIMAX_H3_ENTRYPOINT_SMOKE=1 \
       /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
     && test -f "${COMFYUI_ROOT}/user/default/workflows/03A_FoxHunter_Anime_Studio_I2V.json" \

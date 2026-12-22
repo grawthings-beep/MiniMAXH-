@@ -108,6 +108,17 @@ establish image quality and practical VRAM limits.
 RunPod examples: `runpod-template.foxhunter-community-cu128.example.json` and
 `runpod-template.foxhunter-fast-cu130.example.json`.
 
+## 00 — 追加LoRAセット（任意）
+
+`H3_FOXHUNTER_EXTRA_LORAS=1` で `base` / `all` の起動時に3本（計265,561,568 bytes）を
+`models/loras/MINIMAX/` へ並列取得する。配布先は `manifests/foxhunter_extra_loras.json`。
+`MODEL_VERIFY=size` でもこの3本はSHA256必須。取得・照合に失敗すると起動しない。
+不要なら未指定または `0` に戻す（既存ファイルは削除しない）。`anime` / `swap` 単独では対象外。
+
+配布版00を開き直し、`LoRAs (Applies to both Stage 1 and Stage 2)` で使う行だけONにする。
+Mystic V5 は従来どおり 0.5 / ON。追加行は LG Slider v1.0 (-1.0)、Furry Physics
+REF2VA v1.5 (0.6)、HMPenis v2.0 (0.6) で全て初期OFF。保存済みのグラフには自動追加されない。
+
 ## 00 — 2段目のノイズ対策と引き継ぎ
 
 新イメージで配布版の00と01を開き直す。古いタブや保存済みAPIテンプレートの配線は自動更新されない。

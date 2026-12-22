@@ -41,14 +41,20 @@ WF_DIR="${COMFYUI_ROOT}/user/default/workflows"
 MANIFEST="$(mktemp /tmp/foxhunter-selected.XXXXXXXX)"
 trap 'rm -f -- "${MANIFEST}"' EXIT
 PROFILE_ARGS=(--mode "${MODE}" --anime "${H3_ANIME_MODEL:-}")
-python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --output "${MANIFEST}"
+EXTRA_LORAS="${H3_FOXHUNTER_EXTRA_LORAS:-0}"
+python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --extra-loras "${EXTRA_LORAS}" --output "${MANIFEST}"
 if [[ "${MODE}" == anime ]]; then
   export H3_LICKING_LIPS=0
 fi
 
 install_workflows() {
   if [[ "${MODE}" == base || "${MODE}" == all ]]; then
-    cp -f "${WORKFLOW}" "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
+    if [[ "${EXTRA_LORAS}" == 1 ]]; then
+      python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --extra-loras 1 \
+        --seed-workflow "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
+    else
+      cp -f "${WORKFLOW}" "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
+    fi
     python "${ROOT}/scripts/build_foxhunter_extend.py" --output-dir "${WF_DIR}"
   fi
   if [[ "${MODE}" == swap || "${MODE}" == all ]]; then

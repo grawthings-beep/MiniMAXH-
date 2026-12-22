@@ -21,6 +21,7 @@ from extract_foxhunter_rife import extract  # noqa: E402
 from download_foxhunter_hf import download as download_private_hf, validate_asset  # noqa: E402
 from download_foxhunter_models import download_groups, public_manifest  # noqa: E402
 from verify_foxhunter import validate  # noqa: E402
+from foxhunter_profiles import select, seed_workflow  # noqa: E402
 from foxhunter_compat import NODE_CLASS_MAPPINGS  # noqa: E402
 
 
@@ -32,6 +33,34 @@ class FoxHunterTests(unittest.TestCase):
 
     def test_workflow_and_model_contract(self):
         validate(self.workflow, self.manifest)
+
+    def test_seed_extra_loras(self):
+        for mode in ("base", "all"):
+            original = select(mode)
+            manifest = select(mode, extra_loras="1")
+            files = manifest["files"]
+            self.assertEqual(len(files), len(original["files"]) + 3)
+            self.assertEqual(manifest["total_bytes"], original["total_bytes"] + 265561568)
+            extras = [f for f in download_groups(manifest)["ranges"]["files"] if "strength" in f]
+            self.assertEqual(len(extras), 3)
+            for item in extras:
+                self.assertTrue(item["verify_sha256"])
+                self.assertRegex(item["sha256"], r"^[a-f0-9]{64}$")
+                self.assertTrue(item["source_url"].startswith("https://"))
+            workflow = seed_workflow(manifest)
+            validate(workflow, self.manifest)
+            nodes = {n["id"]: n for n in workflow["nodes"]}
+            rows = nodes[554]["widgets_values"][0]["loras"]
+            self.assertEqual(["loras/" + r["name"] for r in rows[1:]], [f["path"] for f in extras])
+            self.assertEqual([r["on"] for r in rows], [True, False, False, False])
+            self.assertEqual([r["sm"] for r in rows], [0.5, -1.0, 0.6, 0.6])
+            self.assertTrue(all(r["sm"] == r["sc"] for r in rows))
+            self.assertEqual(len({r["id"] for r in rows}), 4)
+            self.assertEqual(workflow["links"], self.workflow["links"])
+        for mode in ("swap", "anime"):
+            self.assertEqual(select(mode), select(mode, extra_loras="1"))
+        with self.assertRaises(ValueError):
+            select("base", extra_loras="yes")
 
     def test_public_downloads_are_disjoint_and_verified_once(self):
         groups = download_groups(self.manifest)
