@@ -110,11 +110,21 @@ def download_lips(root, token, retries, mode):
                      source_revision=metadata.commit_hash, size=metadata.size, sha256=metadata.etag)
         validate_asset(asset)
         download(asset, root, token, retries)
+        return "loras/" + LIPS
     except Exception:
         message = "LickingLips unavailable: check HF_TOKEN access to uwgm/nikke-civitai-backup and file integrity"
-        if mode == "1" or (root / "loras" / LIPS).exists():
+        if mode == "1":
             raise RuntimeError(message) from None
         print(f"[foxhunter-hf] {message}; continuing without the optional LoRA", flush=True)
+
+
+def download_private(manifest, root):
+    token = os.environ.get("HF_TOKEN", "").strip()
+    retries = max(1, int(os.environ.get("DOWNLOAD_RETRIES", "3")))
+    for item in manifest["files"]:
+        if item.get("auth") == "hf":
+            download(item, root, token, retries)
+    return download_lips(root, token, retries, os.environ.get("H3_LICKING_LIPS", "auto"))
 
 
 def main() -> None:
@@ -123,12 +133,7 @@ def main() -> None:
     parser.add_argument("--root", required=True, type=Path)
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-    assets = [item for item in manifest["files"] if item.get("auth") == "hf"]
-    token = os.environ.get("HF_TOKEN", "").strip()
-    retries = max(1, int(os.environ.get("DOWNLOAD_RETRIES", "3")))
-    for item in assets:
-        download(item, args.root, token, retries)
-    download_lips(args.root, token, retries, os.environ.get("H3_LICKING_LIPS", "auto"))
+    download_private(manifest, args.root)
 
 
 if __name__ == "__main__":

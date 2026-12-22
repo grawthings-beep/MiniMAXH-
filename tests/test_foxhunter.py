@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import subprocess
 import sys
 import tempfile
 import types
@@ -19,9 +20,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "custom_nodes"))
 from extract_foxhunter_rife import extract  # noqa: E402
 from download_foxhunter_hf import download as download_private_hf, validate_asset  # noqa: E402
-from download_foxhunter_models import download_groups, public_manifest  # noqa: E402
+from download_foxhunter_models import download_groups, optional_lora, public_manifest  # noqa: E402
 from verify_foxhunter import validate  # noqa: E402
-from foxhunter_profiles import select, seed_workflow  # noqa: E402
+from foxhunter_profiles import plan_downloads, select, seed_workflow  # noqa: E402
+import preflight  # noqa: E402
+import download_foxhunter_models as downloader  # noqa: E402
 from foxhunter_compat import NODE_CLASS_MAPPINGS  # noqa: E402
 
 
@@ -38,15 +41,16 @@ class FoxHunterTests(unittest.TestCase):
         for mode in ("base", "all"):
             original = select(mode)
             manifest = select(mode, extra_loras="1")
-            files = manifest["files"]
-            self.assertEqual(len(files), len(original["files"]) + 3)
-            self.assertEqual(manifest["total_bytes"], original["total_bytes"] + 265561568)
-            extras = [f for f in download_groups(manifest)["ranges"]["files"] if "strength" in f]
+            self.assertEqual(download_groups(manifest)["ranges"]["files"],
+                             download_groups(original)["ranges"]["files"])
+            self.assertEqual(manifest["total_bytes"], original["total_bytes"])
+            extras = manifest["optional_loras"]
+            self.assertEqual(sum(f["size"] for f in extras), 265561568)
             self.assertEqual(len(extras), 3)
             for item in extras:
                 self.assertTrue(item["verify_sha256"])
                 self.assertRegex(item["sha256"], r"^[a-f0-9]{64}$")
-                self.assertTrue(item["source_url"].startswith("https://"))
+                self.assertRegex(item["source_url"], r"^https://huggingface\.co/[^/]+/[^/]+/resolve/[a-f0-9]{40}/")
             workflow = seed_workflow(manifest)
             validate(workflow, self.manifest)
             nodes = {n["id"]: n for n in workflow["nodes"]}
@@ -61,6 +65,81 @@ class FoxHunterTests(unittest.TestCase):
             self.assertEqual(select(mode), select(mode, extra_loras="1"))
         with self.assertRaises(ValueError):
             select("base", extra_loras="yes")
+
+    def test_restart_only_counts_missing_or_unverified_required_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            files = [dict(path=name, size=4, sha256=hashlib.sha256(b"good").hexdigest())
+                     for name in ("ok", "bad", "missing", "short", "partial")]
+            manifest = dict(files=files, total_bytes=20)
+            (root/"ok").write_bytes(b"good")
+            (root/"bad").write_bytes(b"oops")
+            (root/"short").write_bytes(b"x")
+            (root/"partial").write_bytes(b"good")
+            (root/"partial.aria2").touch()
+            plan = plan_downloads(manifest, root, "sha256")
+            self.assertEqual(plan["cached"], files[:1])
+            self.assertEqual(plan["files"], files[1:])
+            self.assertEqual(plan["total_bytes"], 16)
+            self.assertEqual(plan_downloads(manifest, root, "size")["total_bytes"], 12)
+            files[1]["verify_sha256"] = True
+            self.assertEqual(plan_downloads(manifest, root, "size")["total_bytes"], 16)
+
+    def test_all_restart_preflight_and_optional_failure(self):
+        manifest = select("all", extra_loras="1")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            selected = root/"selected.json"
+            ready = root/"ready"
+            selected.write_text(json.dumps(manifest))
+            with patch.object(preflight, "query_gpu", return_value=("GPU", 32, "595")), \
+                    patch.object(preflight, "memory_gib", return_value=251), \
+                    patch.object(preflight, "query_acceleration", return_value={"gpu_access": True}), \
+                    patch.object(preflight.shutil, "disk_usage", return_value=types.SimpleNamespace(free=60.9*1024**3)), \
+                    patch.object(sys, "argv", ["preflight", "--manifest", str(selected), "--model-dir", tmp]):
+                self.assertEqual(preflight.main(), 1)
+                with patch("foxhunter_profiles.verify_one", return_value=("cached", "ok")):
+                    plan = plan_downloads(manifest, root, "size")
+                self.assertEqual(plan["total_bytes"], 0)
+                selected.write_text(json.dumps(plan))
+                self.assertEqual(preflight.main(), 0)
+
+            # Keep the real file checks, but use a tiny local stand-in for the 63 GB cache.
+            (root/"required").write_bytes(b"ok")
+            plan["cached"] = [dict(path="required", size=2)]
+            selected.write_text(json.dumps(plan))
+            with patch.dict("os.environ", {"H3_LICKING_LIPS": "0"}), \
+                    patch.object(sys, "argv", ["download", "--manifest", str(selected), "--root", tmp,
+                                               "--ready-loras", str(ready)]), \
+                    patch.object(downloader.subprocess, "run", side_effect=subprocess.CalledProcessError(22, "403")), \
+                    patch.object(downloader.subprocess, "Popen") as mandatory:
+                downloader.main()
+                mandatory.assert_not_called()
+                self.assertEqual(ready.read_text(), "")
+                (root/"required").write_bytes(b"x")
+                with self.assertRaisesRegex(RuntimeError, "Incomplete FoxHunter model"):
+                    downloader.main()
+
+    def test_optional_403_and_wrong_hash_skip_only_failed_rows(self):
+        manifest = select("all", extra_loras="1")
+        first, furry, last = manifest["optional_loras"]
+        with tempfile.TemporaryDirectory() as tmp, patch("download_foxhunter_models.subprocess.run") as run:
+            root = Path(tmp)
+            run.side_effect = subprocess.CalledProcessError(22, "HTTP 403")
+            self.assertIsNone(optional_lora(furry, root))
+            self.assertFalse((root / furry["path"]).exists())
+            partial = root / (furry["path"] + ".part")
+            partial.write_bytes(b"broken")
+            run.side_effect = None
+            self.assertIsNone(optional_lora(dict(furry, size=6), root))
+            self.assertFalse((root / furry["path"]).exists())
+        wf = seed_workflow(manifest, [first["path"], last["path"]])
+        validate(wf, self.manifest)
+        rows = next(n for n in wf["nodes"] if n["id"] == 554)["widgets_values"][0]["loras"]
+        self.assertEqual(["loras/" + row["name"] for row in rows[1:]], [first["path"], last["path"]])
+        wf = seed_workflow(manifest, [])
+        validate(wf, self.manifest)
+        self.assertEqual(len(next(n for n in wf["nodes"] if n["id"] == 554)["widgets_values"][0]["loras"]), 1)
 
     def test_public_downloads_are_disjoint_and_verified_once(self):
         groups = download_groups(self.manifest)

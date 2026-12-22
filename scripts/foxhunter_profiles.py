@@ -3,7 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+from verify_models import verify_one
 
 ROOT = Path(__file__).resolve().parents[1]
 REF = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
@@ -57,8 +61,7 @@ def select(mode, anime=None, extra_loras="0"):
     base = json.loads((ROOT/"manifests/foxhunter_models.json").read_text(encoding="utf-8"))
     if extra_loras == "1" and mode in ("base", "all"):
         extras = json.loads((ROOT/"manifests/foxhunter_extra_loras.json").read_text(encoding="utf-8"))
-        base["files"].extend(dict(item, verify_sha256=True) for item in extras)
-        base["total_bytes"] += sum(item["size"] for item in extras)
+        base["optional_loras"] = [dict(item, verify_sha256=True) for item in extras]
     if mode == "base" and not variants:
         return base
     assets = list(base["files"]) if mode in ("all", "base") else []
@@ -80,13 +83,33 @@ def select(mode, anime=None, extra_loras="0"):
     return dict(base, files=list(files.values()), total_bytes=sum(f["size"] for f in files.values()))
 
 
-def seed_workflow(manifest):
+def plan_downloads(manifest, root, verify):
+    """Use the same remaining-file list for disk preflight and transfer."""
+    if verify not in ("size", "sha256"):
+        raise ValueError("MODEL_VERIFY must be size or sha256")
+
+    def cached(item):
+        path = root / item["path"]
+        # A preallocated, incomplete aria2 target may already have full size.
+        if path.with_name(path.name + ".aria2").exists():
+            return False
+        return verify_one(root, item, verify)[1] == "ok"
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        files = manifest["files"]
+        ready = list(pool.map(cached, files))
+    pending = [f for f, ok in zip(files, ready) if not ok]
+    return dict(manifest, files=pending, cached=[f for f, ok in zip(files, ready) if ok],
+                total_bytes=sum(f["size"] for f in pending))
+
+
+def seed_workflow(manifest, ready_loras=None):
     """Populate only the shared loader. Keep new rows disabled until selected."""
     workflow = json.loads((ROOT/"workflows/foxhunter_seed_hunter_v3.json").read_text(encoding="utf-8"))
     loader = next(n for n in workflow["nodes"] if n["id"] == 554 and n["type"] == "PixaromaLoraLoader")
     state = loader["widgets_values"][0]
-    for item in manifest["files"]:
-        if "strength" not in item or not item["path"].startswith("loras/MINIMAX/"):
+    for item in manifest.get("optional_loras", []):
+        if ready_loras is not None and item["path"] not in ready_loras:
             continue
         state["loras"].append(dict(
             id="l" + item["sha256"][:8], name=item["path"].removeprefix("loras/"),
@@ -103,6 +126,8 @@ if __name__ == "__main__":
     parser.add_argument("--mode", required=True)
     parser.add_argument("--anime")
     parser.add_argument("--extra-loras", default="0", choices=["0", "1"])
+    parser.add_argument("--models", type=Path)
+    parser.add_argument("--ready-loras", type=Path)
     parser.add_argument("--seed-workflow", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
@@ -112,8 +137,12 @@ if __name__ == "__main__":
     if args.seed_workflow:
         if args.mode not in ("base", "all"):
             parser.error("--seed-workflow requires base or all")
-        args.seed_workflow.write_text(json.dumps(seed_workflow(manifest), ensure_ascii=False, indent=2) + "\n",
+        ready = args.ready_loras.read_text(encoding="utf-8").splitlines() if args.ready_loras else None
+        args.seed_workflow.write_text(json.dumps(seed_workflow(manifest, ready), ensure_ascii=False, indent=2) + "\n",
                                       encoding="utf-8")
     if args.output:
+        if args.models:
+            manifest = plan_downloads(manifest, args.models, os.environ.get("MODEL_VERIFY", "size"))
         args.output.write_text(json.dumps(manifest), encoding="utf-8")
-        print(f"[foxhunter] {args.mode}: {manifest['total_bytes']/1e9:.2f} GB + optional LoRA")
+        print(f"[foxhunter] {args.mode}: {len(manifest.get('cached', []))} cached; "
+              f"{manifest['total_bytes']/1e9:.2f} GB remaining + optional LoRA")

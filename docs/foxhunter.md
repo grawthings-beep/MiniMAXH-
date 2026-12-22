@@ -112,7 +112,10 @@ RunPod examples: `runpod-template.foxhunter-community-cu128.example.json` and
 
 `H3_FOXHUNTER_EXTRA_LORAS=1` で `base` / `all` の起動時に3本（計265,561,568 bytes）を
 `models/loras/MINIMAX/` へ並列取得する。配布先は `manifests/foxhunter_extra_loras.json`。
-`MODEL_VERIFY=size` でもこの3本はSHA256必須。取得・照合に失敗すると起動しない。
+`MODEL_VERIFY=size` でもこの3本はSHA256必須。全て固定版のHugging Faceから取得し、
+取得・照合に失敗した行だけを00から外して起動する（ログは `skipping optional LoRA`）。
+再起動時には検証済みの必須ファイルを除いた残り容量＋8 GiBで判定する。
+必須モデルやMystic V5の取得失敗時は従来どおり起動を停止する。
 不要なら未指定または `0` に戻す（既存ファイルは削除しない）。`anime` / `swap` 単独では対象外。
 
 配布版00を開き直し、`LoRAs (Applies to both Stage 1 and Stage 2)` で使う行だけONにする。

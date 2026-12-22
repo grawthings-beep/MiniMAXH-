@@ -39,26 +39,32 @@ python "${ROOT}/scripts/verify_foxhunter.py" --workflow "${WORKFLOW}" --manifest
 MODE="${H3_FOXHUNTER_MODE:-all}"
 WF_DIR="${COMFYUI_ROOT}/user/default/workflows"
 MANIFEST="$(mktemp /tmp/foxhunter-selected.XXXXXXXX)"
-trap 'rm -f -- "${MANIFEST}"' EXIT
+READY_LORAS="$(mktemp /tmp/foxhunter-ready.XXXXXXXX)"
+trap 'rm -f -- "${MANIFEST}" "${READY_LORAS}"' EXIT
 PROFILE_ARGS=(--mode "${MODE}" --anime "${H3_ANIME_MODEL:-}")
 EXTRA_LORAS="${H3_FOXHUNTER_EXTRA_LORAS:-0}"
-python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --extra-loras "${EXTRA_LORAS}" --output "${MANIFEST}"
+python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --extra-loras "${EXTRA_LORAS}" \
+  --models "${MODEL_DIR}" --output "${MANIFEST}"
 if [[ "${MODE}" == anime ]]; then
   export H3_LICKING_LIPS=0
 fi
 
 install_workflows() {
+  local ready_args=()
+  if [[ "${MINIMAX_H3_ENTRYPOINT_SMOKE:-0}" != 1 ]]; then
+    ready_args=(--ready-loras "${READY_LORAS}")
+  fi
   if [[ "${MODE}" == base || "${MODE}" == all ]]; then
     if [[ "${EXTRA_LORAS}" == 1 ]]; then
       python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --extra-loras 1 \
-        --seed-workflow "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
+        "${ready_args[@]}" --seed-workflow "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
     else
       cp -f "${WORKFLOW}" "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
     fi
     python "${ROOT}/scripts/build_foxhunter_extend.py" --output-dir "${WF_DIR}"
   fi
   if [[ "${MODE}" == swap || "${MODE}" == all ]]; then
-    python "${ROOT}/scripts/build_foxhunter_swap.py" --output-dir "${WF_DIR}" --models "${MODEL_DIR}"
+    python "${ROOT}/scripts/build_foxhunter_swap.py" --output-dir "${WF_DIR}" --models "${MODEL_DIR}" "${ready_args[@]}"
   fi
   python "${ROOT}/scripts/build_foxhunter_anime.py" --output-dir "${WF_DIR}" "${PROFILE_ARGS[@]}"
 }
@@ -75,14 +81,15 @@ if [[ "${REQUIRE_COMFY_KITCHEN_CUDA:-0}" == "1" ]]; then
   PREFLIGHT+=(--require-comfy-kitchen-cuda)
 fi
 python "${ROOT}/scripts/preflight.py" "${PREFLIGHT[@]}"
-python "${ROOT}/scripts/download_foxhunter_models.py" --manifest "${MANIFEST}" --root "${MODEL_DIR}"
+python "${ROOT}/scripts/download_foxhunter_models.py" --manifest "${MANIFEST}" --root "${MODEL_DIR}" \
+  --ready-loras "${READY_LORAS}"
 if [[ "${MODE}" == base || "${MODE}" == all ]]; then
   python "${ROOT}/scripts/extract_foxhunter_rife.py" \
     --archive "${MODEL_DIR}/rife/RIFEv4.26_0921.zip" \
     --target "${MODEL_DIR}/rife/flownet.pkl"
 fi
 install_workflows
-rm -f -- "${MANIFEST}"
+rm -f -- "${MANIFEST}" "${READY_LORAS}"
 trap - EXIT
 
 read -r -a EXTRA_ARGS <<< "${COMFYUI_ARGS:---lowvram --vram-headroom 2}"

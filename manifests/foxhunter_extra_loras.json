@@ -11,7 +11,7 @@
     "strength": 0.6,
     "size": 149166200,
     "sha256": "7701708ff0dba35591a6c534d50fce258d7eaeca1c8b67f411c3ff9ad253667c",
-    "source_url": "https://civitai.com/api/download/models/3242952?fileId=3125665"
+    "source_url": "https://huggingface.co/p3cyc/minimax/resolve/1a45c97330b0bb76083b98cefd38a5e5d83aad20/h3_ref2va_furrycumshot_v1-5_5900.safetensors"
   },
   {
     "path": "loras/MINIMAX/PenisV2_minimax-h3_epoch60.safetensors",
