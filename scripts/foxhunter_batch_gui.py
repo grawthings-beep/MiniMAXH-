@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes" / "foxhunter_compat"))
-from sample2_batch import build_prompt, run_batch
+from sample2_batch import build_prompt, run_batch, resolve_mode
 
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
@@ -111,8 +111,15 @@ def main():
             template_path.set(path)
     button("① API JSON を選ぶ", pick_template, 1, 0)
     ttk.Label(win, textvariable=template_path).grid(row=1, column=1, sticky="w")
-    ttk.Label(win, text="一覧形式： [画像名.png] を1行に書き、次の行からプロンプト。画像と一覧が同じフォルダなら②だけで全件登録。").grid(
-        row=3, columnspan=2, sticky="w")
+    ttk.Label(win, text="全件の画像の使い方").grid(row=3, column=0, sticky="w")
+    image_mode = tk.StringVar(value="auto")
+    choices = ttk.Frame(win)
+    choices.grid(row=3, column=1, sticky="w")
+    for value, label in (("auto", "自動（API JSONに従う）"), ("i2va", "I2VA（先頭固定）"),
+                         ("ref2va", "Ref2VA（参照のみ）")):
+        choice = ttk.Radiobutton(choices, text=label, variable=image_mode, value=value)
+        choice.pack(side="left", padx=4)
+        buttons.append(choice)
     listing = tk.Listbox(win, width=32, exportselection=False)
     listing.grid(row=4, column=0, sticky="nsew")
     editor = tk.Text(win, wrap="word", undo=True)
@@ -225,7 +232,9 @@ def main():
             if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.query or parsed.fragment or parsed.username:
                 raise ValueError("RunPodのComfyUIポート8188の接続URLを指定してください。")
             template = json.loads(Path(template_path.get()).read_text(encoding="utf-8-sig"))
-            build_prompt(template, "preflight.png", "preflight", "foxhunter_batch/preflight")
+            mode = image_mode.get()
+            build_prompt(template, "preflight.png", "preflight", "foxhunter_batch/preflight", mode=mode)
+            mode = resolve_mode(template, mode)
             todo = [(i, r["path"], r["prompt"].strip()) for i, r in enumerate(rows) if r["state"] != "保存済み"]
             if not todo:
                 raise ValueError("未生成の行がありません。")
@@ -239,12 +248,12 @@ def main():
             messagebox.showerror("実行前チェック", str(exc))
             return
         lock(True)
-        status.set("画像をPodへ登録中…")
+        status.set(f"{mode.upper()}：画像をPodへ登録中…")
 
         def worker():
             try:
                 jobs = [{"image": upload(url, p), "label": p.stem, "prompt": prompt} for _, p, prompt in todo]
-                run_batch(template, jobs, url, lambda j, s, d: events.put((todo[j][0], s, d)))
+                run_batch(template, jobs, url, lambda j, s, d: events.put((todo[j][0], s, d)), mode=mode)
             except Exception as exc:
                 events.put((None, "登録失敗", str(exc)))
             finally:
@@ -269,7 +278,9 @@ def main():
     listing.bind("<<ListboxSelect>>", select)
     button("② 一覧ファイルを開く", lambda: bulk(True), 2, 0)
     button("または：コピーした一覧を一括登録", lambda: bulk(False), 2, 1)
-    button("個別編集用：画像を追加", add, 7, 0)
+    button("画像を追加（同名.txtも読込）", add, 7, 0)
+    ttk.Label(win, text="一覧形式： [画像名.png] を1行に書き、次の行からプロンプト。画像と一覧が同じフォルダなら②だけで全件登録。").grid(
+        row=8, columnspan=2, sticky="w")
     button("選択行を外す", remove, 7, 1)
     button("③ 未完了の行を順番に生成", start, 5, 1)
     def close():

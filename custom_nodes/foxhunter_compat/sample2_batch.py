@@ -9,10 +9,25 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
-def build_prompt(template, image, prompt, prefix):
+def resolve_mode(template, mode="auto"):
+    """The compiled 00 export omits #272 when FIRST FRAME is bypassed."""
+    if mode not in ("auto", "i2va", "ref2va"):
+        raise ValueError("一括生成のモードは auto / i2va / ref2va を指定してください。")
+    if mode != "auto":
+        return mode
+    if "272" not in template:
+        return "ref2va"
+    guide = template["272"]
+    if not isinstance(guide, dict) or guide.get("class_type") != "MiniMaxH3AddGuide":
+        raise ValueError("FIRST FRAME (#272) を判定できません。I2VA または Ref2VA を選択してください。")
+    return "i2va"
+
+
+def build_prompt(template, image, prompt, prefix, *, mode="auto"):
     """Work from the *compiled* FoxHunter graph, retaining sampler/model settings."""
     if not isinstance(template, dict) or isinstance(template.get("nodes"), list):
         raise ValueError("通常のワークフローJSONではなく Export (API) で保存したJSONを指定してください。")
+    mode = resolve_mode(template, mode)
     graph = copy.deepcopy(template)
 
     def inputs(key, kind):
@@ -31,7 +46,7 @@ def build_prompt(template, image, prompt, prefix):
     for key in list(ref):
         if key.startswith(("ref_images.", "ref_videos.", "ref_video_audios.", "ref_audios.")):
             del ref[key]
-    if any(key in graph for key in ("900001", "900002", "900003")):
+    if any(str(key) in graph for key in range(900001, 900007)):
         raise ValueError("Batch用ノードIDが既に使用されています")
     graph["900001"] = {"class_type": "LoadImage", "inputs": {"image": image}}
     ref.update({"prompt": prompt, "ref_images.ref_image_0": ["900001", 0]})
@@ -45,8 +60,24 @@ def build_prompt(template, image, prompt, prefix):
     if graph.get("459", {}).get("class_type") == "MiniMaxH3RefModApply":
         inputs("459", "MiniMaxH3RefModApply")["conditioning"] = conditioning
         conditioning = ["459", 0]
-    for key in ("133:130", "135:29"):
-        inputs(key, "BasicGuider")["conditioning"] = conditioning
+    # Like 00, stage two refines the upscaled samples using the original
+    # conditioning. Never feed it a keyframe encoded at stage-one resolution.
+    inputs("135:29", "BasicGuider")["conditioning"] = conditioning
+    if mode == "i2va":
+        # Rebuild 276 -> 274 -> 272 from the row, even when the template
+        # was exported with the guide bypassed. Do not retain loader media.
+        graph["900004"] = {"class_type": "GetImageSize", "inputs": {"image": ["900001", 0]}}
+        graph["900005"] = {"class_type": "ImageResizeKJv2", "inputs": {
+            "image": ["900001", 0], "width": ["900004", 0], "height": ["900004", 1],
+            "upscale_method": "lanczos", "keep_proportion": "crop", "pad_color": "0, 0, 0",
+            "crop_position": "center", "divisible_by": 32, "device": "cpu",
+        }}
+        graph["900006"] = {"class_type": "MiniMaxH3AddGuide", "inputs": {
+            "positive": conditioning, "latent": ["5", 1], "vae": ref["vae"],
+            "image": ["900005", 0], "frame_idx": 0,
+        }}
+        conditioning = ["900006", 0]
+    inputs("133:130", "BasicGuider")["conditioning"] = conditioning
     first.update(guider=["133:130", 0], latent_image=["5", 1])
     # These two inputs are supplied by Use Everywhere in the canvas. Some API
     # exports omit virtual wires; the normal FoxHunter video-settings subgraph
@@ -116,7 +147,7 @@ def await_mp4(base, job, request, pause):
         pause(2)
 
 
-def run_batch(template, rows, base, report, request=call, pause=time.sleep):
+def run_batch(template, rows, base, report, request=call, pause=time.sleep, *, mode="auto"):
     # Never retry a POST: a dropped reply may already have queued a paid render.
     run_id = uuid.uuid4().hex[:12]
     for i, row in enumerate(rows):
@@ -129,7 +160,7 @@ def run_batch(template, rows, base, report, request=call, pause=time.sleep):
                     request(base, "/free", {"free_memory": True, "unload_models": True})
             stem = re.sub(r"[^\w-]+", "_", row.get("label") or row["image"].rsplit("/", 1)[-1].rsplit(".", 1)[0])[:48]
             prefix = f"foxhunter_batch/{run_id}/{i+1:03}_{stem}"
-            graph = build_prompt(template, row["image"], row["prompt"], prefix)
+            graph = build_prompt(template, row["image"], row["prompt"], prefix, mode=mode)
             report(i, "送信中", "")
             extra = {"extra_pnginfo": {"workflow": {"extra": {
                 "VHS_KeepIntermediate": False, "VHS_MetadataImage": False}}}}

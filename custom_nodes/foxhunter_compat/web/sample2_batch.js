@@ -20,7 +20,14 @@ function openBatch() {
     dialog = el("dialog");
     dialog.style.cssText = "width:min(740px,90vw);max-height:82vh;overflow:auto;padding:20px;background:#262a30;color:#eee;border:1px solid #777";
     const title = el("h3", label);
-    const help = el("p", "① Preview #2 と Final Upscale Pass をON、Single PassをOFF。②「ファイル」から例：ラピ.png と ラピ.txt を全件まとめて選択。③ 生成開始。Pod受付まではSafariを開いてください。");
+    const help = el("p", "① 00で Preview #2 と Final Upscale Pass をON、Single PassをOFF。② 画像の使い方を選択。③ 001.png と 001.txt などをまとめて選び、生成開始。Pod受付まではこの画面を開いてください。");
+    const modeLabel = el("label", "全件の画像の使い方 ");
+    const mode = el("select");
+    mode.style.cssText = "display:block;width:100%;padding:8px;margin:6px 0 14px;font-size:16px";
+    mode.add(new Option("自動：00 の FIRST FRAME に従う", "auto"));
+    mode.add(new Option("I2VA：各画像を最初のフレームに指定", "i2va"));
+    mode.add(new Option("Ref2VA：各画像を参照のみに使用", "ref2va"));
+    modeLabel.append(mode);
     const add = el("input"); add.type = "file"; add.multiple = true; add.accept = ".png,.jpg,.jpeg,.webp,.txt";
     const list = el("div"), start = el("button", "登録した順に生成"), close = el("button", "閉じる");
     const status = el("pre"); status.style.whiteSpace = "pre-wrap";
@@ -28,7 +35,7 @@ function openBatch() {
     const jobs = [];
     let timer, busy = false;
     const setLocked = on => {
-        busy = on; add.disabled = start.disabled = on;
+        busy = on; add.disabled = start.disabled = mode.disabled = on;
         for (const j of jobs) j.prompt.disabled = j.remove.disabled = on;
     };
     close.onclick = () => dialog.close();
@@ -51,7 +58,9 @@ function openBatch() {
     const observe = async id => {
         clearTimeout(timer);
         const state = await json("/foxhunter/batch/" + id);
-        status.textContent = (state.running ? "Pod受付済み。Safariは閉じても構いません。\n" : "一括処理終了\n") +
+        const modeName = {i2va:"I2VA", ref2va:"Ref2VA"}[state.mode];
+        status.textContent = (modeName ? modeName + "： " : "") +
+            (state.running ? "Pod受付済み。タブは閉じても構いません。\n" : "一括処理終了\n") +
             state.rows.map((r, i) => (i+1) + ". " + r.label + "　" + r.state + "　" + r.detail).join("\n");
         if (state.running) {
             setLocked(true);
@@ -75,10 +84,14 @@ function openBatch() {
         setLocked(true); last.disabled = true;
         let submitted = false;
         try {
-            const {output: graph} = await app.graphToPrompt();
+            const {output: graph, workflow} = await app.graphToPrompt();
             if (!graph["133:129"] || !graph["135:26"] || !graph["604"]) {
                 throw new Error("FoxHunterの Preview #2 と Final Upscale Pass をON、Single PassをOFFにしてください。");
             }
+            // Prefer the canvas mode when a virtual link hides the guide in the API export.
+            const guide = workflow?.nodes?.find(n => String(n.id) === "272" && n.type === "MiniMaxH3AddGuide");
+            const selected = mode.value === "auto" && guide?.mode != null
+                ? (guide.mode === 0 ? "i2va" : "ref2va") : mode.value;
             const rows = [];
             for (const job of jobs) {
                 status.textContent = "画像を登録中 " + (rows.length+1) + " / " + jobs.length;
@@ -90,7 +103,7 @@ function openBatch() {
                            label:job.file.name, prompt:job.prompt.value.trim()});
             }
             const {id} = await json("/foxhunter/batch", {method:"POST", headers:{"Content-Type":"application/json"},
-                                                         body:JSON.stringify({rows, graph})});
+                                                         body:JSON.stringify({rows, graph, mode:selected})});
             submitted = true;
             list.replaceChildren(); jobs.length = 0;
             status.textContent = "Podで開始しました。このタブは閉じても構いません。";
@@ -102,17 +115,18 @@ function openBatch() {
             last.disabled = false;
         }
     };
-    dialog.append(title, help, add, list, start, last, close, status);
+    dialog.append(title, help, modeLabel, add, list, start, last, close, status);
     document.body.append(dialog); dialog.showModal();
 }
 
 app.registerExtension({
     name:"FoxHunter.Sample2Batch",
     setup() {
-        if (!window.matchMedia("(pointer: coarse)").matches || document.getElementById("fox-batch-open")) return;
+        if (document.getElementById("fox-batch-open")) return;
         const launch = el("button", "画像を一括登録");
         launch.id = "fox-batch-open";
         launch.style.cssText = "position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:90;padding:10px 14px;border-radius:10px;color:white;background:#384759";
+        if (!window.matchMedia("(pointer: coarse)").matches) launch.style.bottom = "76px";
         launch.onclick = openBatch;
         document.body.append(launch);
     },

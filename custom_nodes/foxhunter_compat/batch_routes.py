@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 
 from aiohttp import web
-from .sample2_batch import build_prompt, run_batch
+from .sample2_batch import build_prompt, resolve_mode, run_batch
 
 
 def register(server, input_directory):
@@ -24,6 +24,7 @@ def register(server, input_directory):
         if not isinstance(rows, list) or not 1 <= len(rows) <= 100 or not isinstance(graph, dict):
             raise web.HTTPBadRequest(text="画像とプロンプトを1〜100組指定してください")
         try:
+            mode = resolve_mode(graph, payload.get("mode", "auto"))
             for row in rows:
                 path = (root / row["image"]).resolve()
                 if (not path.is_relative_to(root) or not path.is_file() or
@@ -31,7 +32,7 @@ def register(server, input_directory):
                         not isinstance(row["prompt"], str) or not row["prompt"].strip()):
                     raise ValueError("画像またはプロンプトが不正です")
                 row["label"] = Path(str(row.get("label", path.name))).stem[:100]
-            build_prompt(graph, rows[0]["image"], rows[0]["prompt"], "foxhunter_batch/check")
+            build_prompt(graph, rows[0]["image"], rows[0]["prompt"], "foxhunter_batch/check", mode=mode)
         except (TypeError, ValueError, KeyError, OSError) as exc:
             raise web.HTTPBadRequest(text=str(exc)) from exc
 
@@ -40,7 +41,7 @@ def register(server, input_directory):
         with lock:
             if state["running"]:
                 raise web.HTTPConflict(text="前の一括生成がまだ実行中です")
-            state.update(id=batch, running=True, rows=[{"label": r["label"], "state": "待機", "detail": ""} for r in rows])
+            state.update(id=batch, mode=mode, running=True, rows=[{"label": r["label"], "state": "待機", "detail": ""} for r in rows])
 
         def update(i, stage, detail):
             with lock:
@@ -48,12 +49,12 @@ def register(server, input_directory):
 
         def work():
             try:
-                run_batch(graph, rows, f"http://127.0.0.1:{port}", update)
+                run_batch(graph, rows, f"http://127.0.0.1:{port}", update, mode=mode)
             finally:
                 with lock:
                     state["running"] = False
         threading.Thread(target=work, daemon=True, name="foxhunter-batch").start()
-        return web.json_response({"id": batch})
+        return web.json_response({"id": batch, "mode": mode})
 
     @server.routes.get("/foxhunter/batch/{batch}")
     async def status(request):

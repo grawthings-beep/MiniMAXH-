@@ -31,6 +31,7 @@ def exported_fixture():
     api["133:129"]["inputs"].update(noise=["133:128", 0])
     api["34"]["inputs"].update(save_output=False)
     del api["459"]  # standard (RefMods bypassed) export
+    del api["272"]  # FIRST FRAME bypassed
     return api
 
 
@@ -49,6 +50,7 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(graph["5"]["inputs"]["prompt"], "row two")
         self.assertEqual([k for k in graph["5"]["inputs"] if k.startswith("ref_")], ["ref_images.ref_image_0"])
         self.assertNotIn("417", graph)
+        self.assertNotIn("MiniMaxH3AddGuide", {n["class_type"] for n in graph.values()})
         self.assertFalse(template["34"]["inputs"]["save_output"])
         self.assertEqual(graph["133:129"]["inputs"]["sigmas"], ["22:7", 0])
         template["459"] = {"class_type":"MiniMaxH3RefModApply", "inputs":{"mods":["458",0]}}
@@ -56,8 +58,39 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(with_mod["135:29"]["inputs"]["conditioning"], ["459",0])
         self.assertIn("458", with_mod)
 
+    def test_first_frame_is_local_to_each_row_and_first_pass(self):
+        template = exported_fixture()
+        template["272"] = {"class_type":"MiniMaxH3AddGuide", "inputs":{
+            "image":["274",0], "frame_idx":0, "positive":["459",0], "latent":["254",0]}}
+        template["274"]["inputs"]["image"] = ["417", 0]
+        template["459"] = {"class_type":"MiniMaxH3RefModApply", "inputs":{"mods":["458",0]}}
+        template["133:130"]["inputs"]["conditioning"] = ["272",0]
+        for name in ("one.png", "two.jpg"):
+            graph = build_prompt(template, name, name, "out")
+            self.assertTrue({"272","274","417","254","279"}.isdisjoint(graph))
+            self.assertEqual(graph["900001"]["inputs"]["image"], name)
+            self.assertEqual(graph["5"]["inputs"]["ref_images.ref_image_0"], ["900001",0])
+            guide, = [k for k,n in graph.items() if n["class_type"] == "MiniMaxH3AddGuide"]
+            self.assertEqual(graph["133:130"]["inputs"]["conditioning"], [guide,0])
+            self.assertEqual(graph["135:29"]["inputs"]["conditioning"], ["459",0])
+            self.assertEqual(graph[guide]["inputs"], {"positive":["459",0], "image":["900005",0],
+                "frame_idx":0, "latent":["5",1], "vae":["171:2",0]})
+            size = graph["900004"]["inputs"]
+            resize = graph["900005"]["inputs"]
+            self.assertEqual(size["image"], resize["image"])
+            self.assertEqual(resize["image"], ["900001",0])
+            self.assertEqual((resize["width"], resize["height"]), (["900004",0], ["900004",1]))
+        self.assertEqual(template["272"]["inputs"]["image"], ["274",0])
+        ref_only = build_prompt(template, "a.png", "A", "out", mode="ref2va")
+        self.assertEqual(ref_only["133:130"]["inputs"]["conditioning"], ["459",0])
+        self.assertNotIn("900006", ref_only)
+
     def test_invalid_export_is_not_queued(self):
         template = exported_fixture()
+        template["272"] = None
+        with self.assertRaisesRegex(ValueError, "FIRST FRAME"):
+            build_prompt(template, "a.png", "a", "x")
+        del template["272"]
         del template["133:129"]
         with self.assertRaisesRegex(ValueError, "Preview #2"):
             build_prompt(template, "a.png", "a", "x")
@@ -113,10 +146,15 @@ class BatchTests(unittest.TestCase):
                             self.assertEqual(upload(base, p), "batch/a.png")
                         self.assertIn(b'Content-Disposition: form-data; name="image"', uploads[0])
                         rows = [{"image":"batch/a.png", "prompt":"one"}, {"image":"b.png","prompt":"two"}]
-                        run_batch(exported_fixture(), rows, base, lambda *event: status.append(event), pause=lambda _: None)
+                        run_batch(exported_fixture(), rows, base, lambda *event: status.append(event),
+                                  pause=lambda _: None, mode="i2va")
                     finally:
                         server.shutdown(); t.join()
                 if outcome == "success":
+                    for graph in prompts:
+                        self.assertEqual(graph["900006"]["inputs"]["positive"], ["5",0])
+                        self.assertEqual(graph["900006"]["inputs"]["frame_idx"], 0)
+                        self.assertEqual(graph["135:29"]["inputs"]["conditioning"], ["5",0])
                     self.assertEqual([g["5"]["inputs"]["prompt"] for g in prompts], ["one","two"])
                     self.assertEqual([g["900001"]["inputs"]["image"] for g in prompts], ["batch/a.png","b.png"])
                     self.assertEqual(releases,[1])
@@ -145,7 +183,9 @@ class PodPanelTests(unittest.IsolatedAsyncioTestCase):
             finish = asyncio.Event()
             @routes.post("/prompt")
             async def create(request):
-                self.assertEqual((await request.json())["prompt"]["900001"]["inputs"]["image"], "in.png")
+                prompt = (await request.json())["prompt"]
+                self.assertEqual(prompt["900001"]["inputs"]["image"], "in.png")
+                self.assertEqual(prompt["900006"]["inputs"]["frame_idx"], 0)
                 posted.set()
                 return web.json_response({"prompt_id":"fake"})
 
@@ -161,7 +201,9 @@ class PodPanelTests(unittest.IsolatedAsyncioTestCase):
                 graph = exported_fixture()
                 bad = await client.post("/foxhunter/batch", json={"rows":[dict(row, image="../other.png")],"graph":graph})
                 self.assertEqual(bad.status, 400)
-                res = await client.post("/foxhunter/batch", json={"rows":[row],"graph":graph})
+                invalid = await client.post("/foxhunter/batch", json={"rows":[row],"graph":graph,"mode":"unknown"})
+                self.assertEqual(invalid.status, 400)
+                res = await client.post("/foxhunter/batch", json={"rows":[row],"graph":graph,"mode":"i2va"})
                 self.assertEqual(res.status, 200)
                 job = (await res.json())["id"]
                 await asyncio.wait_for(posted.wait(), 5)
@@ -174,6 +216,7 @@ class PodPanelTests(unittest.IsolatedAsyncioTestCase):
                         break
                     await asyncio.sleep(.02)
                 self.assertEqual(state["id"], job)
+                self.assertEqual(state["mode"], "i2va")
                 self.assertEqual(state["rows"][0]["state"], "保存済み")
 
 
