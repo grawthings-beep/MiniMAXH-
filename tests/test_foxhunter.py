@@ -23,6 +23,7 @@ from download_foxhunter_hf import download as download_private_hf, validate_asse
 from download_foxhunter_models import download_groups, optional_lora, public_manifest  # noqa: E402
 from verify_foxhunter import validate  # noqa: E402
 from foxhunter_profiles import plan_downloads, select, seed_workflow  # noqa: E402
+from build_foxhunter_extend import build as build_extend  # noqa: E402
 import preflight  # noqa: E402
 import download_foxhunter_models as downloader  # noqa: E402
 from foxhunter_compat import NODE_CLASS_MAPPINGS  # noqa: E402
@@ -36,6 +37,56 @@ class FoxHunterTests(unittest.TestCase):
 
     def test_workflow_and_model_contract(self):
         validate(self.workflow, self.manifest)
+
+    def test_checkpoint_switch_binds_download_seed_and_extension(self):
+        for key, suffix, size, digest, steps, shift in (
+            ("eros-beta5", "beta5_w4a8_14gb_optimized", 13997668774, "a8067999", 8, 7),
+            ("singularity-v3-turbo", "TurboFusion8s_pruned_int8_convrot", 21054892728, "2299f731", 8, 3),
+            ("singularity-v3-raw", "10ErosMaxRaw_ref2va_pruned_int8_convrot", 21054892664, "0935e5a5", 20, 3),
+        ):
+            base = select("base", model=key)
+            asset, = [f for f in base["files"] if f["path"].startswith("diffusion_models/")]
+            name = asset["path"].split("/")[1]
+            self.assertTrue(name.endswith(suffix + ".safetensors"))
+            self.assertEqual(asset["size"], size)
+            self.assertRegex(asset["source_url"], r"/resolve/[a-f0-9]{40}/" + name + "$")
+            self.assertTrue(asset["sha256"].startswith(digest))
+            self.assertTrue(asset["verify_sha256"])
+            for mode, count in (("base", 1), ("all", 2)):
+                with self.subTest(model=key, mode=mode):
+                    manifest = select(mode, extra_loras="1" if mode == "all" else "0", model=key)
+                    self.assertEqual(manifest["total_bytes"], sum(f["size"] for f in manifest["files"]))
+                    self.assertEqual(len([f for f in manifest["files"] if f["path"].startswith("diffusion_models/")]), count)
+                    self.assertIn(asset, download_groups(manifest)["ranges"]["files"])
+                    self.assertEqual([f for f in manifest["files"] if f != asset],
+                                     [f for f in select(mode)["files"] if f != self.manifest["files"][0]])
+                    seed = seed_workflow(manifest)
+                    validate(seed, base)
+                    n = {node["id"]: node for node in seed["nodes"]}
+                    self.assertEqual(n[171]["widgets_values"][0], name)
+                    self.assertEqual(n[22]["widgets_values_named"]["value_1"], steps)
+                    self.assertEqual(n[597]["properties"]["slidersState"]["sliders"][2]["value"], steps)
+                    self.assertEqual(n[195]["widgets_values"], [12, shift])
+                    settings = next(g for g in seed["definitions"]["subgraphs"] if g["id"] == n[22]["type"])
+                    nested = {node["type"]: node["widgets_values"] for node in settings["nodes"]}
+                    self.assertEqual(nested["BasicScheduler"], ["simple", steps, 1])
+                    self.assertEqual(nested["INTConstant"], [steps])
+                    self.assertEqual(nested["KSamplerSelect"], ["euler"])
+                    self.assertEqual(len(n[554]["widgets_values"][0]["loras"]), 4 if mode == "all" else 1)
+                    self.assertEqual(seed["links"], self.workflow["links"])
+            ext = build_extend(key)
+            n = {node["id"]: node["widgets_values"] for node in ext["nodes"]}
+            self.assertEqual(n[18], [name, "default"])
+            self.assertEqual(n[20], [12, shift])
+            self.assertEqual(n[40], ["simple", steps, 1.0])
+            self.assertEqual(n[60], [4, 0.35])
+            self.assertEqual(ext["links"], build_extend()["links"])
+            for mode in ("swap", "anime"):
+                self.assertEqual(select(mode, model=key), select(mode))
+        with self.assertRaisesRegex(ValueError, "H3_FOXHUNTER_MODEL"):
+            select("all", model="singularity-v3-typo")
+        with self.assertRaises(AssertionError):
+            validate(seed_workflow(select("base", model="singularity-v3-raw")), self.manifest)
 
     def test_seed_extra_loras(self):
         for mode in ("base", "all"):

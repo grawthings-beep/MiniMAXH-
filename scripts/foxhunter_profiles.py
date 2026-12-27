@@ -7,6 +7,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from foxhunter_checkpoints import CHECKPOINTS, DEFAULT_MODEL, select_checkpoint
 from verify_models import verify_one
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,11 +55,13 @@ def anime_variants(mode, variant=None):
     return ("i2v", "r2v") if variant == "both" else (variant,)
 
 
-def select(mode, anime=None, extra_loras="0"):
+def select(mode, anime=None, extra_loras="0", model=DEFAULT_MODEL):
     variants = anime_variants(mode, anime)
     if extra_loras not in ("0", "1"):
         raise ValueError("H3_FOXHUNTER_EXTRA_LORAS must be 0 or 1")
     base = json.loads((ROOT/"manifests/foxhunter_models.json").read_text(encoding="utf-8"))
+    if mode in ("base", "all"):
+        select_checkpoint(base, model)
     if extra_loras == "1" and mode in ("base", "all"):
         extras = json.loads((ROOT/"manifests/foxhunter_extra_loras.json").read_text(encoding="utf-8"))
         base["optional_loras"] = [dict(item, verify_sha256=True) for item in extras]
@@ -104,8 +107,34 @@ def plan_downloads(manifest, root, verify):
 
 
 def seed_workflow(manifest, ready_loras=None):
-    """Populate only the shared loader. Keep new rows disabled until selected."""
+    """Keep the exposed widgets, nested loaders and live Pixaroma controls in sync."""
     workflow = json.loads((ROOT/"workflows/foxhunter_seed_hunter_v3.json").read_text(encoding="utf-8"))
+    model = manifest.get("foxhunter_model", DEFAULT_MODEL)
+    preset = CHECKPOINTS[model]
+    nodes = {n["id"]: n for n in workflow["nodes"]}
+    graphs = {g["id"]: g["nodes"] for g in workflow["definitions"]["subgraphs"]}
+    unet = next(n for n in graphs[nodes[171]["type"]] if n["type"] == "UNETLoader")
+    for node in (nodes[171], unet):
+        node["widgets_values"][0] = preset.filename
+        node["widgets_values_named"]["unet_name"] = preset.filename
+    if model != DEFAULT_MODEL:
+        nodes[171]["title"] = preset.title
+        workflow["extra"]["minimax_h3_foxhunter_import"]["model_profile"] = model
+    nodes[195]["widgets_values"] = [12, preset.audio_shift]
+    nodes[195]["widgets_values_named"].update(shift_video=12, shift_audio=preset.audio_shift)
+    settings = nodes[22]
+    values = ["euler", "simple", preset.steps]
+    settings["widgets_values"][:3] = values
+    settings["widgets_values_named"].update(sampler_name="euler", scheduler="simple", value_1=preset.steps)
+    sliders = nodes[597]["properties"]["slidersState"]["sliders"]
+    for slider, value in zip(sliders[:3], values, strict=True):
+        slider["value"] = value
+    inner = {n["type"]: n for n in graphs[settings["type"]]}
+    for kind, fields in (("KSamplerSelect", {"sampler_name": "euler"}),
+                         ("BasicScheduler", {"scheduler": "simple", "steps": preset.steps}),
+                         ("INTConstant", {"value": preset.steps})):
+        inner[kind]["widgets_values"][:len(fields)] = fields.values()
+        inner[kind]["widgets_values_named"].update(fields)
     loader = next(n for n in workflow["nodes"] if n["id"] == 554 and n["type"] == "PixaromaLoraLoader")
     state = loader["widgets_values"][0]
     for item in manifest.get("optional_loras", []):
@@ -124,6 +153,7 @@ def seed_workflow(manifest, ready_loras=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", required=True)
+    parser.add_argument("--model", default=DEFAULT_MODEL, choices=CHECKPOINTS)
     parser.add_argument("--anime")
     parser.add_argument("--extra-loras", default="0", choices=["0", "1"])
     parser.add_argument("--models", type=Path)
@@ -131,14 +161,17 @@ if __name__ == "__main__":
     parser.add_argument("--seed-workflow", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    manifest = select(args.mode, args.anime, args.extra_loras)
+    manifest = select(args.mode, args.anime, args.extra_loras, args.model)
     if not args.output and not args.seed_workflow:
         parser.error("specify --output or --seed-workflow")
     if args.seed_workflow:
         if args.mode not in ("base", "all"):
             parser.error("--seed-workflow requires base or all")
         ready = args.ready_loras.read_text(encoding="utf-8").splitlines() if args.ready_loras else None
-        args.seed_workflow.write_text(json.dumps(seed_workflow(manifest, ready), ensure_ascii=False, indent=2) + "\n",
+        from verify_foxhunter import validate
+        workflow = seed_workflow(manifest, ready)
+        validate(workflow, select("base", model=args.model))
+        args.seed_workflow.write_text(json.dumps(workflow, ensure_ascii=False, indent=2) + "\n",
                                       encoding="utf-8")
     if args.output:
         if args.models:

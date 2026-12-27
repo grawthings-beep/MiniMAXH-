@@ -37,13 +37,15 @@ mkdir -p "${MODEL_DIR}" "${COMFYUI_ROOT}/input" "${COMFYUI_ROOT}/output" \
   "${COMFYUI_ROOT}/temp" "${COMFYUI_ROOT}/user/default/workflows"
 python "${ROOT}/scripts/verify_foxhunter.py" --workflow "${WORKFLOW}" --manifest "${MANIFEST}"
 MODE="${H3_FOXHUNTER_MODE:-all}"
+CHECKPOINT="${H3_FOXHUNTER_MODEL:-eros-beta5}"
 WF_DIR="${COMFYUI_ROOT}/user/default/workflows"
 MANIFEST="$(mktemp /tmp/foxhunter-selected.XXXXXXXX)"
 READY_LORAS="$(mktemp /tmp/foxhunter-ready.XXXXXXXX)"
 trap 'rm -f -- "${MANIFEST}" "${READY_LORAS}"' EXIT
 PROFILE_ARGS=(--mode "${MODE}" --anime "${H3_ANIME_MODEL:-}")
 EXTRA_LORAS="${H3_FOXHUNTER_EXTRA_LORAS:-0}"
-python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --extra-loras "${EXTRA_LORAS}" \
+SEED_ARGS=("${PROFILE_ARGS[@]}" --model "${CHECKPOINT}" --extra-loras "${EXTRA_LORAS}")
+python "${ROOT}/scripts/foxhunter_profiles.py" "${SEED_ARGS[@]}" \
   --models "${MODEL_DIR}" --output "${MANIFEST}"
 if [[ "${MODE}" == anime ]]; then
   export H3_LICKING_LIPS=0
@@ -55,13 +57,10 @@ install_workflows() {
     ready_args=(--ready-loras "${READY_LORAS}")
   fi
   if [[ "${MODE}" == base || "${MODE}" == all ]]; then
-    if [[ "${EXTRA_LORAS}" == 1 ]]; then
-      python "${ROOT}/scripts/foxhunter_profiles.py" "${PROFILE_ARGS[@]}" --extra-loras 1 \
-        "${ready_args[@]}" --seed-workflow "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
-    else
-      cp -f "${WORKFLOW}" "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
-    fi
-    python "${ROOT}/scripts/build_foxhunter_extend.py" --output-dir "${WF_DIR}"
+    echo "[foxhunter] 00/01 model=${CHECKPOINT}"
+    python "${ROOT}/scripts/foxhunter_profiles.py" "${SEED_ARGS[@]}" \
+      "${ready_args[@]}" --seed-workflow "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
+    python "${ROOT}/scripts/build_foxhunter_extend.py" --model "${CHECKPOINT}" --output-dir "${WF_DIR}"
   fi
   if [[ "${MODE}" == swap || "${MODE}" == all ]]; then
     python "${ROOT}/scripts/build_foxhunter_swap.py" --output-dir "${WF_DIR}" --models "${MODEL_DIR}" "${ready_args[@]}"

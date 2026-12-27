@@ -7,7 +7,8 @@ import argparse
 import json
 from pathlib import Path
 
-from prepare_foxhunter_workflow import EROS, MYSTIC, UPSCALE, SOURCE_SHA256
+from foxhunter_checkpoints import CHECKPOINTS, DEFAULT_MODEL
+from prepare_foxhunter_workflow import MYSTIC, UPSCALE, SOURCE_SHA256
 
 
 REQUIRED_CUSTOM_TYPES = {
@@ -24,6 +25,8 @@ REQUIRED_CUSTOM_TYPES = {
 
 
 def validate(workflow: dict, manifest: dict) -> None:
+    key = manifest.get("foxhunter_model", DEFAULT_MODEL)
+    preset = CHECKPOINTS[key]
     root = {n["id"]: n for n in workflow["nodes"]}
     definitions = {g["id"]: g for g in workflow["definitions"]["subgraphs"]}
     assert len(root) == 173 and len(definitions) == 6
@@ -31,11 +34,11 @@ def validate(workflow: dict, manifest: dict) -> None:
     assert all(link[1] in root and link[3] in root for link in workflow["links"])
     assert len({link[0] for link in workflow["links"]}) == len(workflow["links"])
     assert root[171]["type"] in definitions
-    assert root[171]["widgets_values"][0] == EROS
-    assert root[171]["widgets_values_named"]["unet_name"] == EROS
+    assert root[171]["widgets_values"][0] == preset.filename
+    assert root[171]["widgets_values_named"]["unet_name"] == preset.filename
     unet = next(n for n in definitions[root[171]["type"]]["nodes"] if n["type"] == "UNETLoader")
-    assert unet["widgets_values"][0] == EROS
-    assert unet["widgets_values_named"]["unet_name"] == EROS
+    assert unet["widgets_values"][0] == preset.filename
+    assert unet["widgets_values_named"]["unet_name"] == preset.filename
     assert root[605]["widgets_values"] == ["LBH 2D", 1]
     assert root[135]["widgets_values"][1:] == ["euler", 4, 0.35]
     assert root[403]["mode"] == 4
@@ -45,11 +48,11 @@ def validate(workflow: dict, manifest: dict) -> None:
     assert root[554]["widgets_values"][0]["loras"][0]["sc"] == 0.5
     assert root[554]["widgets_values_named"]["loras_ui"] == root[554]["widgets_values"][0]
     assert json.loads(root[554]["properties"]["loraLoaderState"]) == root[554]["widgets_values"][0]
-    assert root[195]["mode"] == 0 and root[195]["widgets_values"] == [12, 7]
-    assert root[195]["widgets_values_named"] == {"shift_video": 12, "shift_audio": 7}
+    assert root[195]["mode"] == 0 and root[195]["widgets_values"] == [12, preset.audio_shift]
+    assert root[195]["widgets_values_named"] == {"shift_video": 12, "shift_audio": preset.audio_shift}
     sliders = root[597]["properties"]["slidersState"]["sliders"]
-    assert [slider["value"] for slider in sliders[:3]] == ["euler", "simple", 8]
-    assert root[22]["widgets_values"][:3] == ["euler", "simple", 8]
+    assert [slider["value"] for slider in sliders[:3]] == ["euler", "simple", preset.steps]
+    assert root[22]["widgets_values"][:3] == ["euler", "simple", preset.steps]
     assert root[22]["widgets_values"][-1] == 5
     assert "Fox Fur Essence" not in root[365]["widgets_values"][0]
     assert workflow["extra"]["minimax_h3_foxhunter_import"]["source_sha256"] == SOURCE_SHA256
@@ -65,7 +68,7 @@ def validate(workflow: dict, manifest: dict) -> None:
     assert manifest["total_bytes"] == sum(item["size"] for item in files.values())
     assert len(files) == len(manifest["files"]) == 9
     for path in (
-        "diffusion_models/" + EROS,
+        "diffusion_models/" + preset.filename,
         "loras/" + MYSTIC,
         "latent_upscale_models/" + UPSCALE,
         "latent_upscale_models/" + UPSCALE.replace("_3d_", "_2d_"),
@@ -81,10 +84,11 @@ def validate(workflow: dict, manifest: dict) -> None:
         if "source_url" in item:
             assert item["source_url"].startswith("https://huggingface.co/")
             assert item.get("verify_sha256") is True
-    model = files["diffusion_models/" + EROS]
-    assert model["civitai_file_url"] == "https://civitai.com/api/download/models/3294059?fileId=3185144"
-    assert model["size"] == 13_997_668_774
-    assert model["sha256"] == "a8067999c65594b462d581c02b8a0573dd42d9812a14c586150a947c13388f2e"
+    model = files["diffusion_models/" + preset.filename]
+    if key == DEFAULT_MODEL:
+        assert model["civitai_file_url"] == "https://civitai.com/api/download/models/3294059?fileId=3185144"
+    assert model["size"] == preset.size
+    assert model["sha256"] == preset.sha256
     lora = files["loras/" + MYSTIC]
     assert lora["auth"] == "hf"
     assert lora["source_repo_id"] == "uwgm/illustrious"
@@ -100,7 +104,7 @@ def main() -> None:
     args = parser.parse_args()
     validate(json.loads(args.workflow.read_text(encoding="utf-8")),
              json.loads(args.manifest.read_text(encoding="utf-8")))
-    print("[foxhunter] Eros beta5 / Mystic V5 workflow graph and nine model assets verified")
+    print("[foxhunter] Seed template and nine model assets verified")
 
 
 if __name__ == "__main__":

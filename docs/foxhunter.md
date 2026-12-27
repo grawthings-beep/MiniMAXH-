@@ -14,6 +14,28 @@ tags. Choose the workflows at Pod start:
 Shared Qwen and audio VAE weights are only fetched once in `all`. Choose the mode
 before creating a fresh ephemeral Pod. The startup script does not delete saved user workflows.
 
+## 00・01 共通の本体切り替え
+
+RunPod の環境変数 `H3_FOXHUNTER_MODEL` に下記のどれか1つを指定する。未指定は従来どおり。
+
+| 値 | 本体 | 1段目 Euler / simple | 映像 / 音声 Shift |
+|---|---|---:|---:|
+| `eros-beta5`（既定） | Eros Max beta5 W4A8 | 8 steps | 12 / 7 |
+| `singularity-v3-turbo` | Singularity V3 × 10Eros Max RAW INT8、TurboFusion内蔵 | 8 steps | 12 / 3 |
+| `singularity-v3-raw` | 同 INT8、Turboなし | 20 steps | 12 / 3 |
+
+[作者の配布元](https://huggingface.co/OliviaRossi/Minimax-H3-SingularityV3-x-10ErosMax-Ref2VA)
+のTurboFusion版には追加のTurbo系LoRAを重ねない。RAWの20 steps・12/3は比較用の初期値。
+両方とも2段目のLBH・Euler 4 steps・開始σ 0.35、Mystic V5と既存の追加LoRA設定は維持。
+実機での速度・VRAM・画質は未測定。最初は短尺、拡大なしで比較する。
+
+00・01向けには選んだ本体だけを取得し、サイズとSHA256を確認する。上表のモード別容量は
+Eros時の値。V3なら `base` 約41.38 GB、`all` 約69.93 GB（任意LoRA・Anime追加分を除く）。
+`all` は02専用の公式Ref2VAも取得する。00・01だけなら `H3_FOXHUNTER_MODE=base`。
+`swap` / `anime` 単独では00・01の本体は取得しない。
+切り替え後は古いタブや保存済みJSONではなく、Podのワークフロー一覧から00・01を開き直す。
+延長時は元動画と同一の本体を推奨。
+
 ## 03 Anime Studio（任意）
 
 既存のライセンス設定はそのまま、03Aだけ試す場合は以下を指定。既存の

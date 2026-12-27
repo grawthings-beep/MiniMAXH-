@@ -5,7 +5,8 @@ import argparse
 import json
 from pathlib import Path
 
-from prepare_foxhunter_workflow import EROS, MYSTIC
+from foxhunter_checkpoints import CHECKPOINTS, DEFAULT_MODEL
+from prepare_foxhunter_workflow import MYSTIC
 
 ROOT = Path(__file__).resolve().parents[1]
 FILENAME = "01_FoxHunter_Extend_AB.json"
@@ -61,7 +62,8 @@ def graph_tools():
     return nodes, links, groups, column, add, wire
 
 
-def build():
+def build(model=DEFAULT_MODEL):
+    preset = CHECKPOINTS[model]
     nodes, links, groups, column, add, wire = graph_tools()
 
     def calc(key, title, expr, *args):
@@ -130,11 +132,11 @@ def build():
     wire(17, 6, "references")
 
     column("05   /   FoxHunter  ·  モデル", 482, "#405876")
-    add(18, "UNETLoader", "Eros Max  ·  beta5", 110, [EROS, "default"], ["MODEL"])
+    add(18, "UNETLoader", preset.title, 110, [preset.filename, "default"], ["MODEL"])
     add(19, "LoraLoaderModelOnly", "Mystic V5  ·  強度 0 で OFF", 120, [MYSTIC, 0.5],
         ["MODEL"], ["model:MODEL"])
     wire(18, 19, "model")
-    add(20, "MiniMaxH3SigmaShift", "Shift  ·  映像 / 音声", 120, [12, 7], ["MODEL"], ["model:MODEL"])
+    add(20, "MiniMaxH3SigmaShift", "Shift  ·  映像 / 音声", 120, [12, preset.audio_shift], ["MODEL"], ["model:MODEL"])
     wire(19, 20, "model")
     add(21, "CLIPLoader", "Qwen3-VL", 136,
         ["qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax", "default"], ["CLIP"])
@@ -160,7 +162,7 @@ def build():
     wire(20, 38, "model")
     wire(37, 38, "conditioning")
     add(39, "KSamplerSelect", "Sampler", 90, ["euler"], ["SAMPLER"])
-    add(40, "BasicScheduler", "Schedule", 146, ["simple", 8, 1.0], ["SIGMAS"], ["model:MODEL"])
+    add(40, "BasicScheduler", "Schedule", 146, ["simple", preset.steps, 1.0], ["SIGMAS"], ["model:MODEL"])
     wire(20, 40, "model")
     add(41, "SamplerCustomAdvanced", "続きだけを生成", 176, [], ["output:LATENT", "denoised_output:LATENT"],
         ["noise:NOISE", "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS", "latent_image:LATENT"])
@@ -221,7 +223,9 @@ def build():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
-    target = parser.parse_args().output_dir / FILENAME
+    parser.add_argument("--model", default=DEFAULT_MODEL, choices=CHECKPOINTS)
+    args = parser.parse_args()
+    target = args.output_dir / FILENAME
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(build(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    target.write_text(json.dumps(build(args.model), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(target)

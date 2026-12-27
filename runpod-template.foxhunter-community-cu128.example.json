@@ -12,6 +12,7 @@
     "MINIMAX_H3_SEPARATE_LICENSE": "0",
     "H3_PROFILE": "foxhunter",
     "H3_FOXHUNTER_MODE": "all",
+    "H3_FOXHUNTER_MODEL": "eros-beta5",
     "H3_LICKING_LIPS": "auto",
     "HF_XET_HIGH_PERFORMANCE": "auto",
     "HF_XET_CHUNK_CACHE_SIZE_BYTES": "0",
