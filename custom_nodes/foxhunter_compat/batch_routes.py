@@ -32,7 +32,11 @@ def register(server, input_directory):
                         not isinstance(row["prompt"], str) or not row["prompt"].strip()):
                     raise ValueError("画像またはプロンプトが不正です")
                 row["label"] = Path(str(row.get("label", path.name))).stem[:100]
-            build_prompt(graph, rows[0]["image"], rows[0]["prompt"], "foxhunter_batch/check", mode=mode)
+            if mode == "compare":
+                rows = [dict(row, mode=m, label=f"{row['label']} ({name})")
+                        for row in rows for m, name in (("bridge", "A"), ("circular", "B"))]
+            build_prompt(graph, rows[0]["image"], rows[0]["prompt"], "foxhunter_batch/check",
+                         mode="bridge" if mode == "compare" else mode)
         except (TypeError, ValueError, KeyError, OSError) as exc:
             raise web.HTTPBadRequest(text=str(exc)) from exc
 

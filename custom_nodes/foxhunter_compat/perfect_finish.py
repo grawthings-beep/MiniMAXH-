@@ -1,0 +1,180 @@
+"""FoxHunter 04: process an already closed 24 fps AV cycle, never its endpoints alone."""
+
+
+def _upscale_loop(images, vae, upscale):
+    """Overlapping native H3 windows. Keep the playback seam inside a window.
+
+    A source period need not divide 17 (e.g. 120 frames). Never change that
+    period to satisfy the codec. Pad *each window* from the ring to 17k+5,
+    drop the VAE guards and blend only reconstructions of the very same frame.
+    """
+    import torch
+
+    n, h, w, _ = images.shape
+    if h % 16 or w % 16:
+        raise ValueError("FoxHunter 04: H3 video dimensions must be multiples of 16.")
+    block = 17
+    overlap = block
+    fade = torch.arange(1, overlap + 1, dtype=torch.float32) / (overlap + 1)
+    result = torch.zeros((n, h * 2, w * 2, 3), dtype=torch.float32, device="cpu")
+    pos = 0
+    while pos < n:
+        remaining = n - pos
+        # Avoid a tiny final hop, for which opposite fades would intersect.
+        hop = 3 * block if remaining >= 4 * block else remaining
+        start = pos - 2 * block
+        kept = hop + overlap
+        length = ((kept + block - 1) // block + 2) * block + 5
+        idx = torch.arange(start - block, start - block + length) % n
+        encoded = vae.encode(images.index_select(0, idx))
+        high = upscale(encoded, w * 2, h * 2)
+        if not torch.isfinite(high).all():
+            raise ValueError("FoxHunter 04: non-finite LBH 3D latent.")
+        decoded = vae.decode(high)
+        if decoded.ndim == 5 and decoded.shape[0] == 1:
+            decoded = decoded[0]
+        if decoded.shape != (length, h * 2, w * 2, 3):
+            raise ValueError(f"FoxHunter 04: expected {length} x2 H3 frames, got {tuple(decoded.shape)}.")
+        frames = decoded[block:block + kept].to(device="cpu", dtype=torch.float32)
+        weights = torch.ones(kept)
+        weights[:overlap], weights[-overlap:] = fade, 1 - fade
+        # Split a wrap into contiguous runs instead of allocating another
+        # high-resolution video for index_add or a post-process rotation.
+        offset = 0
+        while offset < kept:
+            dst = (start + offset) % n
+            size = min(kept - offset, n - dst)
+            part = slice(offset, offset + size)
+            result[dst:dst + size].addcmul_(frames[part], weights[part, None, None, None])
+            offset += size
+        del frames, decoded, high, encoded
+        pos += hop
+    return result.clamp_(0, 1)
+
+
+def _lbh_x2(images, vae):
+    import comfy.model_management as mm
+    from comfy.utils import ProgressBar
+    from comfy_extras.nodes_hunyuan import LatentUpscaleModelLoader
+    from comfy_extras.nodes_minimax_h3 import MiniMaxH3LatentUpscaleWithModel
+
+    weights = LatentUpscaleModelLoader.execute(
+        "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors")[0]
+    progress = ProgressBar(max(1, (len(images) + 34) // 51))
+
+    def upscale(video, width, height):
+        mm.throw_exception_if_processing_interrupted()
+        high = MiniMaxH3LatentUpscaleWithModel.execute(
+            weights, {"samples": video}, width, height)[0]["samples"]
+        progress.update(1)
+        return high
+
+    return _upscale_loop(images, vae, upscale)
+
+
+def _double_fps(images, interpolate):
+    """Feed each batch one lookahead, including frame zero after the last."""
+    import torch
+
+    n = len(images)
+    result = images.new_empty((2 * n, *images.shape[1:]), device="cpu")
+    for start in range(0, n, 8):
+        end = min(start + 8, n)
+        part = images[start:end + 1] if end < n else torch.cat((images[start:], images[:1]))
+        # VFI holds the terminal image twice. Both copies belong to the next
+        # batch; keep only originals and interpolated midpoints before it.
+        doubled = interpolate(part, source_fps=24.0, target_fps=48.0, scale=1.0, batch_size=1)
+        if len(doubled) < 2 * (end - start):
+            raise ValueError("FoxHunter 04: RIFE returned too few frames.")
+        result[2 * start:2 * end].copy_(doubled[:2 * (end - start)])
+        del part, doubled
+    return result
+
+
+def _rife_x2(images):
+    from contextlib import nullcontext
+    from pathlib import Path
+    import torch
+    import comfy.model_management as mm
+    from comfy.utils import ProgressBar
+    import folder_paths
+    import nodes
+
+    if not (Path(folder_paths.models_dir) / "rife" / "flownet.pkl").is_file():
+        raise FileNotFoundError("FoxHunter 04: missing startup weight models/rife/flownet.pkl.")
+    device = mm.get_torch_device()
+    cuda = device.type == "cuda"
+    if cuda:
+        mm.free_memory(3 * 1024**3, device)
+    # Use the pinned VFI cache and wrapper directly. Its public node's CPU
+    # branch calls torch.nullcontext, which does not exist in PyTorch.
+    vfi = nodes.NODE_CLASS_MAPPINGS["RIFEInterpolation"]()
+    model = vfi._get_or_load_model("flownet.pkl", use_fp16=cuda)
+    progress = ProgressBar(len(images))
+
+    def interpolate(part, **kwargs):
+        mm.throw_exception_if_processing_interrupted()
+        with torch.amp.autocast("cuda") if cuda else nullcontext():
+            result = model.interpolate_frames(part, **kwargs)
+        progress.update(len(part) - 1)
+        return result
+
+    return _double_fps(images, interpolate)
+
+
+def _preview(images):
+    """Resize in short batches before duplicating, never double full-size VRAM."""
+    import torch
+    import torch.nn.functional as F
+
+    n, h, w, _ = images.shape
+    scale = min(1.0, 512 / max(h, w))
+    size = tuple(max(2, 2 * round(dim * scale / 2)) for dim in (h, w))
+    check = torch.empty((2 * n, *size, 3), dtype=torch.float32, device="cpu")
+    for start in range(0, n, 8):
+        batch = images[start:start + 8]
+        if size != (h, w):
+            batch = F.interpolate(batch.movedim(-1, 1), size=size, mode="bilinear",
+                                  align_corners=False, antialias=True).movedim(1, -1)
+        check[start:start + len(batch)].copy_(batch)
+    check[n:].copy_(check[:n])
+    return check
+
+
+class FoxHunterPerfectFinish:
+    CATEGORY = "FoxHunter/loop"
+    RETURN_TYPES = ("IMAGE", "AUDIO", "FLOAT", "IMAGE", "AUDIO")
+    RETURN_NAMES = ("images", "audio", "fps", "check_images", "check_audio")
+    FUNCTION = "finish"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "images": ("IMAGE",), "audio": ("AUDIO",), "vae": ("VAE",),
+            "upscale": ("BOOLEAN", {"default": True, "tooltip": "LBH 3D ×2・循環処理。音声は再生成しません。"}),
+            "rife": ("BOOLEAN", {"default": False, "tooltip": "最後→先頭も含めて24→48fpsに補間。"}),
+        }}
+
+    def finish(self, images, audio, vae, upscale=True, rife=False):
+        import torch
+
+        if images.ndim != 4 or images.shape[-1] != 3 or len(images) < 17:
+            raise ValueError("FoxHunter 04: expected one complete RGB loop at 24 fps.")
+        rate = int(audio["sample_rate"])
+        wave = audio["waveform"].detach().cpu()
+        samples = round(rate * len(images) / 24)
+        if (rate <= 0 or wave.ndim != 3 or wave.shape[0] != 1 or not wave.is_floating_point()
+                or abs(wave.shape[-1] - samples) > 1 or not torch.isfinite(wave).all()):
+            raise ValueError("FoxHunter 04: audio must cover exactly one 24 fps cycle.")
+        # Only a possible sub-sample rounding discrepancy. Preserve the
+        # already-closed waveform; do not fade or re-synthesize it here.
+        if wave.shape[-1] < samples:
+            wave = torch.cat((wave, wave[..., :1]), dim=-1)
+        wave = wave[..., :samples]
+        images = images.detach().to(device="cpu", dtype=torch.float32)
+        if upscale:
+            images = _lbh_x2(images, vae)
+        if rife:
+            images = _rife_x2(images)
+        return (images, dict(audio, waveform=wave), 48.0 if rife else 24.0,
+                _preview(images), dict(audio, waveform=torch.cat((wave, wave), dim=-1)))

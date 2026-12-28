@@ -8,9 +8,20 @@ import uuid
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+PERFECT = {"bridge": "A - AV Bridge", "circular": "B - Circular Padding"}
+
 
 def resolve_mode(template, mode="auto"):
     """Explicit batch modes override 00; LOOP takes priority over FIRST FRAME."""
+    switch = template.get("3")
+    if isinstance(switch, dict) and switch.get("class_type") == "FoxHunterLoopMethod":
+        if mode == "auto":
+            mode = next((k for k, v in PERFECT.items() if switch.get("inputs", {}).get("method") == v), None)
+        if mode not in PERFECT and mode != "compare":
+            raise ValueError("04では A / B / A → B のどれかを指定してください。")
+        if mode != "bridge" and template["2"]["inputs"]["duration"] == "5 s (A only)":
+            raise ValueError("5秒はA専用です。比較は6.375秒・4.25秒・8.5秒で実行してください。")
+        return mode
     if mode not in ("auto", "i2va", "ref2va", "loop"):
         raise ValueError("一括生成のモードは auto / i2va / ref2va / loop を指定してください。")
     if mode != "auto":
@@ -37,6 +48,19 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
         raise ValueError("通常のワークフローJSONではなく Export (API) で保存したJSONを指定してください。")
     mode = resolve_mode(template, mode)
     graph = copy.deepcopy(template)
+    if mode in PERFECT:
+        for key, kind in (("1", "LoadImage"), ("2", "FoxHunterLoopPlan"), ("33", "FoxHunterPerfectSelect"),
+                          ("35", "FoxHunterPerfectFinish"), ("34", "VHS_VideoCombine")):
+            if graph.get(key, {}).get("class_type") != kind:
+                raise ValueError("04の標準配線を確認してください: " + kind)
+        graph["1"]["inputs"]["image"] = image
+        graph["2"]["inputs"]["prompt"] = prompt
+        graph["3"]["inputs"]["method"] = PERFECT[mode]
+        graph["34"]["inputs"].update(filename_prefix=prefix + "_" + mode, save_output=True)
+        graph.pop("36", None)  # no temporary two-cycle movie during bulk jobs
+        return graph
+    if mode == "compare":
+        raise ValueError("比較生成はA・Bを1件ずつ送信してください。")
 
     def inputs(key, kind):
         node = graph.get(key)
@@ -183,7 +207,8 @@ def run_batch(template, rows, base, report, request=call, pause=time.sleep, *, m
                     request(base, "/free", {"free_memory": True, "unload_models": True})
             stem = re.sub(r"[^\w-]+", "_", row.get("label") or row["image"].rsplit("/", 1)[-1].rsplit(".", 1)[0])[:48]
             prefix = f"foxhunter_batch/{run_id}/{i+1:03}_{stem}"
-            graph = build_prompt(template, row["image"], row["prompt"], prefix, mode=mode)
+            current = row["mode"] if mode == "compare" else mode
+            graph = build_prompt(template, row["image"], row["prompt"], prefix, mode=current)
             report(i, "送信中", "")
             extra = {"extra_pnginfo": {"workflow": {"extra": {
                 "VHS_KeepIntermediate": False, "VHS_MetadataImage": False}}}}

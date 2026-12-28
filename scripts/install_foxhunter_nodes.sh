@@ -7,6 +7,8 @@ mkdir -p "${CUSTOM}"
 
 install_pinned() {
   local repository="$1" revision="$2" directory="$3"
+  shift 3
+  if [[ "$#" == 0 ]]; then set -- .; fi
   local target="${CUSTOM}/${directory}"
   # Keep Git objects on the build-only tmpfs, not inside each shipped node.
   local repo="/tmp/foxhunter-git/${directory}"
@@ -14,7 +16,7 @@ install_pinned() {
   git -C "${repo}" fetch -q --depth 1 "https://github.com/${repository}.git" "${revision}"
   test "$(git -C "${repo}" rev-parse FETCH_HEAD)" = "${revision}"
   mkdir -p "${target}"
-  git -C "${repo}" --work-tree="${target}" checkout -q FETCH_HEAD -- .
+  git -C "${repo}" --work-tree="${target}" checkout -q FETCH_HEAD -- "$@"
   echo "[foxhunter] pinned ${repository}@${revision}"
 }
 
@@ -28,6 +30,9 @@ install_pinned Kosinkadink/ComfyUI-VideoHelperSuite 4d907bee61e92c2e65af3bd6383a
 install_pinned rgthree/rgthree-comfy bc48c6aaeca87bedbc14245d89f9bc6be37a630e rgthree-comfy
 install_pinned kijai/ComfyUI-KJNodes ab72eda7ffad6280422d71ab7d54d3fb87c0ba18 ComfyUI-KJNodes
 install_pinned GACLove/ComfyUI-VFI 6176a430f12cd16003f4664c1e3c6af8e96cc3c6 ComfyUI-VFI
+# 04B: circular sampling and AV decode only need ComfyUI + Torch. Do not
+# ship the example templates/GIFs or install the optional FILM/RIFE backend.
+install_pinned pxl-pshr/ComfyUI-MiniMaxH3-Loop e18b1de3d41f5dd8f4ad5fcdc50a72264d2746e6 ComfyUI-MiniMaxH3-Loop __init__.py LICENSE pyproject.toml
 
 # Full KJNodes requires these non-Torch packages. Headless OpenCV also serves
 # VideoHelperSuite without replacing the container's working PyTorch stack.

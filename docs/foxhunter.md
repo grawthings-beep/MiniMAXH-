@@ -6,15 +6,50 @@ tags. Choose the workflows at Pod start:
 
 | H3_FOXHUNTER_MODE | Workflows | Model downloads (excluding optional LickingLips) |
 |---|---|---:|
-| `all` (default) | 00, 01 and 02 | 62.87 GB |
-| `base` | 00 and 01 only | 34.33 GB |
+| `all` (default) | 00, 01, 02 and 04 | 62.87 GB |
+| `base` | 00, 01 and 04 | 34.33 GB |
 | `swap` | 02 only, no Eros / Mystic / RIFE download | 44.84 GB |
 | `anime` | 03A only by default (no private LoRA, Eros or RIFE) | 42.86 GB |
 
 Shared Qwen and audio VAE weights are only fetched once in `all`. Choose the mode
 before creating a fresh ephemeral Pod. The startup script does not delete saved user workflows.
 
-## 00・01 共通の本体切り替え
+## 04 ループ比較（FoxHunter 専用）
+
+`04_FoxHunter_Perfect_Loop.json` は起動時に生成。画像1枚と英語の本文だけで使える。
+00の Seamless Loop とは別のワークフロー。追加のモデル・環境変数は不要。
+
+1. ②に画像を入れ、④の本文を変更。最初は同じ動きを繰り返す内容で、
+   カメラは固定、音は持続する環境音と動作音にする。人物は `<Picture 1>` と記述。
+2. ①で `A - AV Bridge` を選び実行。次は①だけ `B - Circular Padding` にして実行。
+   ③のSeedは fixed、⑤のLoRAは強度0でOFF。初期値は0.35MP、6.375秒。
+   同じSeedでも生成の仕組みが異なるため同じ動きにはならない。
+3. 右端は完成版（出力先 `FoxHunter/04_A_Bridge` または `04_B_Circular`）。
+   その左は2周確認用の一時MP4。プレイヤーのリピート待ちではなく動画中央の継ぎ目を見る。
+4. ⑥の拡大は既存のLBH 3Dを時間方向に重ねて2倍化（初期ON）。端を反対側から補い、
+   同じフレームの重複処理結果だけを合成。再サンプリングや音の再生成は行わない。
+   RIFEは任意（初期OFF）。最終→先頭も補間して24→48fps、音の長さは変えない。
+   軽く試すなら4.25秒・拡大OFF。OOM時は生成MPも下げる。
+5. 一括は04を開き「画像を一括登録」→同名の画像とtxt→「比較：A → B」。
+   各行のAを保存してからB、次に次行へ。1組2本分の計算。完成版のみ保存。1方式だけも可。
+
+**A** はI2VAの90枚から最初の8枚を除き、両端でも動いている区間を音ごと選択。
+その末尾と冒頭の各39枚・各65音声トークンを固定し、間だけ生成する。
+**B** は先頭の画像固定なし。画像を外見の参照に使い、生成とデコードで前後を循環。
+`views=2` は音のために半周ずらした推論も使う。2種類の生成を同時実行する設定ではない。
+
+| 完成尺 (24 fps) | A: ブリッジ長 / 抽出枚数 | B: 生成長 | 完成枚数 |
+|---|---|---|---:|
+| 4.25秒 | 141 / 39 | 107 | 102 |
+| 5秒 (A専用) | 158 / 40 | – | 120 |
+| 6.375秒 | 192 / 39 | 158 | 153 |
+| 8.5秒 | 243 / 39 | 209 | 204 |
+
+静止画に戻す指定は不要。元画像と同じ最初のコマは残らず、顔や動き、音の連続性は
+素材やSeedに依存する。参考：[AV Bridgeの公開例](https://github.com/BuffMcBigHuge/Comfiest/blob/main/workflows/minimaxh3/api/perfect-loop-minimax-h3.api.json)、
+[循環ノード](https://github.com/pxl-pshr/ComfyUI-MiniMaxH3-Loop/tree/e18b1de3d41f5dd8f4ad5fcdc50a72264d2746e6)。
+
+## 00・01・04 共通の本体切り替え
 
 RunPod の環境変数 `H3_FOXHUNTER_MODEL` に下記のどれか1つを指定する。未指定は従来どおり。
 

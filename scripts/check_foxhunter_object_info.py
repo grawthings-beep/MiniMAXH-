@@ -10,6 +10,7 @@ from pathlib import Path
 from verify_foxhunter import REQUIRED_CUSTOM_TYPES
 from build_foxhunter_extend import build as build_extend
 from build_foxhunter_swap import build as build_swap
+from build_foxhunter_perfect import build as build_perfect
 from build_foxhunter_anime import build as build_anime, FILES
 
 
@@ -41,6 +42,8 @@ def main() -> None:
     extend = build_extend()["nodes"]
     needed.update(node["type"] for node in extend)
     needed.update(node["type"] for node in build_swap(with_lips=True)["nodes"])
+    perfect = build_perfect()["nodes"]
+    needed.update(node["type"] for node in perfect)
     anime = [build_anime(variant) for variant in FILES]
     needed.update(node["type"] for graph in anime for node in graph["nodes"])
     for graph in workflow["definitions"]["subgraphs"]:
@@ -50,6 +53,7 @@ def main() -> None:
     if missing:
         raise SystemExit("[foxhunter] missing runtime node registrations: " + ", ".join(missing))
     assert REQUIRED_CUSTOM_TYPES <= registered.keys()
+    check_ports((node for node in perfect if node["type"] != "MarkdownNote"), registered)
     check_ports((node for node in workflow["nodes"] if 630 <= node["id"] <= 636), registered)
     check_ports((node for node in extend if 54 <= node["id"] <= 62), registered)
     for graph in anime:

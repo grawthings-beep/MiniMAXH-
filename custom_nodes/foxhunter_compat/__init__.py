@@ -7,6 +7,9 @@ from .extend import FoxHunterAppendVideo, FoxHunterVideoTail, FoxHunterExtendPla
 from .handoff import FoxHunterMotionContext, FoxHunterSaveTail, FoxHunterRefineContext
 from .loop_guide import FoxHunterLoopToggle, FoxHunterLoopGuide
 from .loop_finish import FoxHunterLoopFinish
+from .perfect_loop import FoxHunterLoopMethod, FoxHunterLoopPlan, FoxHunterPerfectSelect
+from .perfect_bridge import FoxHunterAVBridge, FoxHunterBridgeFinish
+from .perfect_finish import FoxHunterPerfectFinish
 from .refine import FoxHunterRefineSigmas, FoxHunterUpscaleChoice, FoxHunterUpscale
 from .swap import FoxHunterSwapClip, FoxHunterSwapPrompt
 
@@ -61,6 +64,12 @@ NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
                        "FoxHunterLoopToggle": FoxHunterLoopToggle,
                        "FoxHunterLoopGuide": FoxHunterLoopGuide,
                        "FoxHunterLoopFinish": FoxHunterLoopFinish,
+                       "FoxHunterLoopMethod": FoxHunterLoopMethod,
+                       "FoxHunterLoopPlan": FoxHunterLoopPlan,
+                       "FoxHunterPerfectSelect": FoxHunterPerfectSelect,
+                       "FoxHunterAVBridge": FoxHunterAVBridge,
+                       "FoxHunterBridgeFinish": FoxHunterBridgeFinish,
+                       "FoxHunterPerfectFinish": FoxHunterPerfectFinish,
                        "FoxHunterRefineSigmas": FoxHunterRefineSigmas,
                        "FoxHunterUpscaleChoice": FoxHunterUpscaleChoice,
                        "FoxHunterUpscale": FoxHunterUpscale,

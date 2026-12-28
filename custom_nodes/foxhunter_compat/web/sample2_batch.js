@@ -16,8 +16,14 @@ async function json(path, options) {
 }
 
 function openBatch() {
+    const perfect = app.graph?.getNodeById(3)?.type === "FoxHunterLoopMethod";
+    if (dialog && dialog.dataset.workflow !== (perfect ? "04" : "00")) {
+        dialog.remove();
+        dialog = null;
+    }
     if (dialog) { if (!dialog.open) dialog.showModal(); return; }
     dialog = el("dialog");
+    dialog.dataset.workflow = perfect ? "04" : "00";
     dialog.style.cssText = "width:min(740px,90vw);max-height:82vh;overflow:auto;padding:20px;background:#262a30;color:#eee;border:1px solid #777";
     const title = el("h3", label);
     const help = el("p", "① 00で Preview #2 と Final Upscale Pass をON、Single PassをOFF。② 画像の使い方を選択。③ 001.png と 001.txt などをまとめて選び、生成開始。Pod受付まではこの画面を開いてください。");
@@ -28,6 +34,13 @@ function openBatch() {
     mode.add(new Option("I2VA：各画像を最初のフレームに指定", "i2va"));
     mode.add(new Option("Ref2VA：各画像を参照のみに使用", "ref2va"));
     mode.add(new Option("LOOP：各画像を先頭と末尾に指定＋音声ループ", "loop"));
+    if (perfect) {
+        title.textContent = "04 ループ一括生成";
+        help.textContent = "同名の画像と .txt を選択。比較時は同じ画像・本文・Seedで A → B の順に1本ずつ生成します（各2本）。一括は完成版のみ保存します。";
+        mode.replaceChildren(new Option("自動：04の方式に従う", "auto"),
+            new Option("A：AV Bridge", "bridge"), new Option("B：Circular Padding", "circular"),
+            new Option("比較：A → B（5秒以外）", "compare"));
+    }
     modeLabel.append(mode);
     const add = el("input"); add.type = "file"; add.multiple = true; add.accept = ".png,.jpg,.jpeg,.webp,.txt";
     const list = el("div"), start = el("button", "登録した順に生成"), close = el("button", "閉じる");
@@ -59,7 +72,7 @@ function openBatch() {
     const observe = async id => {
         clearTimeout(timer);
         const state = await json("/foxhunter/batch/" + id);
-        const modeName = {i2va:"I2VA", ref2va:"Ref2VA", loop:"LOOP"}[state.mode];
+        const modeName = {i2va:"I2VA", ref2va:"Ref2VA", loop:"LOOP", bridge:"04 A", circular:"04 B", compare:"04 A → B"}[state.mode];
         status.textContent = (modeName ? modeName + "： " : "") +
             (state.running ? "Pod受付済み。タブは閉じても構いません。\n" : "一括処理終了\n") +
             state.rows.map((r, i) => (i+1) + ". " + r.label + "　" + r.state + "　" + r.detail).join("\n");
@@ -86,11 +99,14 @@ function openBatch() {
         let submitted = false;
         try {
             const {output: graph, workflow} = await app.graphToPrompt();
-            if (!graph["133:129"] || !graph["135:26"] || !graph["604"]) {
+            if (perfect !== (graph["3"]?.class_type === "FoxHunterLoopMethod")) {
+                throw new Error("ワークフローを切り替えた場合は一括登録を開き直してください。");
+            }
+            if (!perfect && (!graph["133:129"] || !graph["135:26"] || !graph["604"])) {
                 throw new Error("FoxHunterの Preview #2 と Final Upscale Pass をON、Single PassをOFFにしてください。");
             }
             let selected = mode.value;
-            if (selected === "auto") {
+            if (!perfect && selected === "auto") {
                 // Virtual links may hide either control in the API export.
                 const loop = workflow?.nodes?.find(n => String(n.id) === "630" && n.type === "FoxHunterLoopToggle");
                 const active = graph["630"]?.class_type === "FoxHunterLoopToggle"
