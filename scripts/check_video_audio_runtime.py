@@ -84,6 +84,36 @@ def main():
         source, report = foley.MiniMaxH3VideoAudioClip().prepare(uploaded, .1)
         assert source["length"] == 124 and source["frames"].shape == (124, 96, 64, 3), report
         assert source["duration"] == 5.0 and source["audio"]["waveform"].shape[-1] == 0
+        assert torch.equal(source["frames"][120], source["frames"][119])
+        assert source["frames"][119, 0, 0, 0] > source["frames"][107, 0, 0, 0]
+        loop, _ = foley.MiniMaxH3VideoAudioClip().prepare(uploaded, .1, loop_audio=True)
+        prefix = loop["loop_prefix"]
+        assert loop["length"] == 158 and prefix == 19
+        expected = source["frames"][:120]
+        assert torch.equal(loop["frames"][:prefix], expected[-prefix:])
+        assert torch.equal(loop["frames"][prefix:prefix+120], expected)
+        assert torch.equal(loop["frames"][prefix+120:], expected[:prefix])
+        # Wan's 81-frame RIFE x2 output has a fractional number of 24 fps
+        # analysis ticks. The loop duration must still come from the original.
+        wan_path = Path(temp) / "wan-32fps.mp4"
+        wan_images = torch.zeros(161, 96, 64, 3)
+        wan_images[-1, :, :, 1] = 1
+        CreateVideo.execute(wan_images, 32., None, 8).result[0].save_to(
+            str(wan_path), format="mp4", codec="h264")
+        wan, _ = foley.MiniMaxH3VideoAudioClip().prepare(InputImpl.VideoFromFile(str(wan_path)), .1, True)
+        assert wan["duration"] == 161 / 32
+        assert wan["frames"][wan["loop_prefix"]+120, 0, 0, 1] > .9
+        wan_wave = torch.zeros(1, 2, round(wan["length"] * 32000 / 24))
+        output = foley.MiniMaxH3VideoAudioSave().save(
+            wan, {"waveform": wan_wave, "sample_rate": 32000}, "video/h3-wan-smoke", auto_sync=True)
+        destination = Path(output.result[1])
+        try:
+            assert video_packet_hash(destination) == video_packet_hash(wan_path)
+            with av.open(str(destination)) as saved:
+                track = saved.streams.audio[0]
+                assert abs(float(track.duration * track.time_base) - wan["duration"]) < .001
+        finally:
+            destination.unlink(missing_ok=True)
         prompt = foley.MiniMaxH3VideoAudioPrompt().build(foley.DEFAULT_AUDIO_PROMPT)[0]
         with patch("comfy.ldm.minimax.vae.MiniMaxH3VideoVAE", FakeVideoVAE):
             positive, latent = foley.MiniMaxH3VideoAudioCondition().encode(Clip(), VAE(), source, prompt)
@@ -111,6 +141,24 @@ def main():
                     assert sum(1 for _ in saved.decode(video=0)) == 120
             finally:
                 destination.unlink(missing_ok=True)
+        # An injected click at 1.1 s should land at 1.0 s after a -100 ms shift.
+        waveform = torch.zeros(1, 2, round(loop["length"] * 32000 / 24))
+        index = round(prefix * 32000 / 24) + 35200
+        waveform[..., index:index+160] = .5
+        output = foley.MiniMaxH3VideoAudioSave().save(
+            loop, {"waveform": waveform, "sample_rate": 32000}, "video/h3-loop-smoke",
+            auto_sync=True, audio_offset_ms=-100)
+        destination = Path(output.result[1])
+        try:
+            assert video_packet_hash(source_path) == video_packet_hash(destination)
+            with av.open(str(destination)) as saved:
+                import numpy as np
+                track = saved.streams.audio[0]
+                assert abs(float(track.duration * track.time_base) - 5) < .001
+                pcm = np.concatenate([frame.to_ndarray() for frame in saved.decode(audio=0)], axis=-1)
+                assert abs(np.abs(pcm[0]).argmax() / track.rate - 1.) < .01
+        finally:
+            destination.unlink(missing_ok=True)
     print("Video-to-audio CPU smoke passed: native H3 ref tokenizer, nested [video=0,audio=1] mask and bit-identical remux; diffusion quality/GPU not tested")
 
 

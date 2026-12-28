@@ -41,7 +41,7 @@ def canvas(width, height, megapixels, rotation=0, sar=1.0):
     return max(32, int(w * scale) // 32 * 32), max(32, int(h * scale) // 32 * 32)
 
 
-def read_clip(path, start, seconds, megapixels, *, include_audio=True):
+def read_clip(path, start, seconds, megapixels, *, include_audio=True, align_to_grid=True):
     """Return <=362 resized CPU frames, respecting PTS rather than assuming CFR."""
     import av
     import numpy as np
@@ -49,7 +49,13 @@ def read_clip(path, start, seconds, megapixels, *, include_audio=True):
 
     if not all(math.isfinite(v) for v in (start, seconds)) or start < 0 or not .92 <= seconds <= 15.1:
         raise ValueError("Start must be >=0; duration must be 0.92–15.1 seconds. Start with a short 4–5s shot.")
-    limit = min(MAX_FRAMES, int(seconds * FPS + 1e-6))
+    # Swap needs complete intervals on the previous H3 grid. Foley needs the
+    # entire visible clip (including a partial last interval) before padding.
+    def intervals(duration):
+        ticks = duration * FPS
+        return int(ticks + 1e-5) if align_to_grid else math.ceil(ticks - 1e-5)
+
+    limit = min(MAX_FRAMES, intervals(seconds))
     sampled = []
     with av.open(str(path)) as container:
         if not container.streams.video:
@@ -91,18 +97,18 @@ def read_clip(path, start, seconds, megapixels, *, include_audio=True):
             last_end = timestamp + duration
         else:
             end = min(last_end, declared_end) if declared_end is not None else last_end
-            remaining = min(limit, max(0, int((end - start) * FPS + 1e-5)))
+            remaining = min(limit, max(0, intervals(end - start)))
             if previous is not None and remaining > len(sampled):
                 rw, rh = (plan[1], plan[0]) if plan[2] % 2 else plan[:2]
                 cached = previous.reformat(width=rw, height=rh, format="rgb24").to_ndarray()
                 if plan[2]:
                     cached = np.rot90(cached, k=plan[2]).copy()
                 sampled.extend([cached] * (remaining - len(sampled)))
-        # Only complete 24fps output intervals count, even when EOF falls inside
-        # an interval. Remove incomplete tails before flooring to H3's grid.
         if declared_end is not None:
-            sampled = sampled[:max(0, int((declared_end - start) * FPS + 1e-5))]
-        count = len(sampled) - (len(sampled) - 5) % 17
+            sampled = sampled[:max(0, intervals(declared_end - start))]
+        count = len(sampled)
+        if align_to_grid:
+            count -= (count - 5) % 17
         if count < 22:
             raise ValueError("Selected clip is too short: need at least 22 frames (0.917s). Choose an earlier start / longer source.")
         frames = torch.from_numpy(np.stack(sampled[:count])).to(dtype=torch.float32).div_(255.)

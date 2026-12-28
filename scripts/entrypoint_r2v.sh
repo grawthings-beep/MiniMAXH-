@@ -34,7 +34,7 @@ if [[ "${R2V_VIDEO_AUDIO}" == "1" ]]; then
   if [[ "${R2V_MODEL}" == "dasiwa-turbo-v2" ]]; then
     echo "[h3-video-audio] use official or dasiwa-v2; Turbo audio-only is not validated"; exit 79
   fi
-  if [[ ! -s "${STORY_NODE_ROOT}/video_audio_nodes.py" ]]; then
+  if [[ ! -s "${STORY_NODE_ROOT}/video_audio_nodes.py" || ! -s "${STORY_NODE_ROOT}/audio_loop.py" ]]; then
     echo "[h3-video-audio] audio-only nodes missing; update the image"; exit 77
   fi
 fi

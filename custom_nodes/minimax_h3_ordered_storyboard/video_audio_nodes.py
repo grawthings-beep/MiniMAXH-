@@ -18,9 +18,13 @@ import wave
 DEFAULT_AUDIO_PROMPT = """Use <Video 1> only to understand the visible actions and their timing. Generate a restrained, synchronized soundtrack for the fixed video: natural ambience appropriate to its setting, small contact sounds and clothing movement only when visibly caused, and one soft nonverbal breath or brief breath-laugh only if the person's expression supports it. Leave quiet moments quiet. No spoken words, narration, singing, exaggerated cartoon effects, or music."""
 
 
-def aligned_frames(duration: float) -> int:
+def aligned_frames(duration: float, loop_audio=False) -> int:
     if not math.isfinite(duration) or not 4.5 <= duration <= 15.0:
         raise ValueError("Use one 4.5–15 second clip. Trim longer videos before uploading.")
+    if loop_audio:
+        # Include at least half a second on either side where the H3 cap permits.
+        count = min(362, math.ceil(duration * 24) + 24)
+        return count + (5 - count) % 17
     # MP4 time bases commonly round a 124/24-second H3 clip to 5.167s.
     # Ignore up to a quarter-frame of container rounding, but not a real frame.
     count = max(124, math.ceil(duration * 24 - .25))
@@ -50,7 +54,8 @@ class MiniMaxH3VideoAudioClip:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"video": ("VIDEO",),
-                             "analysis_megapixels": ("FLOAT", {"default": .2, "min": .1, "max": .4, "step": .05})}}
+                             "analysis_megapixels": ("FLOAT", {"default": .2, "min": .1, "max": .4, "step": .05})},
+                "optional": {"loop_audio": ("BOOLEAN", {"default": False})}}
 
     RETURN_TYPES = ("H3_AUDIO_CLIP", "STRING")
     RETURN_NAMES = ("source", "actual_clip")
@@ -58,7 +63,7 @@ class MiniMaxH3VideoAudioClip:
     CATEGORY = "MiniMax H3/Video Audio"
     DESCRIPTION = "4.5–15秒の動画を24fps/17n+5に整列。解析だけ0.2MP、出力は元の映像ストリームをコピー。"
 
-    def prepare(self, video, analysis_megapixels=.2):
+    def prepare(self, video, analysis_megapixels=.2, loop_audio=False):
         import torch
         from .swap_nodes import read_clip
 
@@ -76,17 +81,25 @@ class MiniMaxH3VideoAudioClip:
                 duration = float(stream.frames / stream.average_rate)
             else:
                 duration = float(video.get_duration())
-        target = aligned_frames(duration)
-        clip = read_clip(path, 0., min(duration, 15.), analysis_megapixels, include_audio=False)
+        target = aligned_frames(duration, loop_audio)
+        clip = read_clip(path, 0., duration, analysis_megapixels, include_audio=False, align_to_grid=False)
         frames = clip["frames"]
-        if frames.shape[0] > target:
+        prefix = 0
+        if loop_audio:
+            prefix = (target - math.ceil(duration * 24)) // 2
+            # Preserve frame zero at an exact 24 fps tick, including for 32 fps Wan inputs.
+            period = duration * 24
+            ticks = [(i - prefix) % period for i in range(target)]
+            indices = [min(len(frames)-1, int(t+1e-7)) for t in ticks]
+            frames = frames[indices]
+        elif frames.shape[0] > target:
             frames = frames[:target]
         elif frames.shape[0] < target:
             frames = torch.cat((frames, frames[-1:].expand(target - frames.shape[0], -1, -1, -1)), dim=0)
-        clip.update(frames=frames, length=target, duration=duration, path=str(path),
+        clip.update(frames=frames, length=target, duration=duration, path=str(path), loop_prefix=prefix,
                     width=frames.shape[2], height=frames.shape[1])
         return clip, (f"Original: {duration:.3f}s | H3 analysis: {target} frames / 24fps | "
-                      f"{clip['width']} x {clip['height']} | video stream copied unchanged at export")
+                      f"{clip['width']} x {clip['height']} | {'LOOP' if prefix else 'NORMAL'} | video stream copy")
 
 
 class MiniMaxH3VideoAudioPrompt:
@@ -141,6 +154,9 @@ class MiniMaxH3VideoAudioCondition:
         refs = [{"type": "video", "data": frames[sample_indices],
                  "timestamps": [i / 24. for i in sample_indices]}]
         budget_clip = PromptBudgetClip(clip)
+        if source.get("loop_prefix"):
+            prompt += (" The footage wraps around. Keep the ambience continuous across repetitions, "
+                       "with each action sounding in sync. No intro, fade-out or closing cue.")
         tokens = budget_clip.tokenize(prompt, minimax_ref_items=refs)
         positive = budget_clip.encode_from_tokens_scheduled(tokens)
         latent, _ = _empty_av_latent(w, h, n)
@@ -157,7 +173,8 @@ class MiniMaxH3VideoAudioCondition:
         return positive, latent
 
 
-def write_wave(path: Path, audio: dict, duration: float):
+def write_wave(path: Path, audio: dict, duration: float, *, source=None,
+               auto_sync=False, audio_offset_ms=0):
     """Create a bounded stereo WAV; pad or trim to the original video duration."""
     import numpy as np
     import torch
@@ -167,7 +184,14 @@ def write_wave(path: Path, audio: dict, duration: float):
     if rate < 8000 or rate > 192000 or waveform.ndim != 3 or waveform.shape[0] != 1 or waveform.shape[1] not in (1, 2):
         raise ValueError("H3 generated audio has an unsupported shape or sample rate.")
     wanted = round(duration * rate)
-    sound = waveform.detach().float().cpu()[0, :, :wanted]
+    sound = waveform.detach().float().cpu()[0]
+    if source and source.get("loop_prefix"):
+        from .audio_loop import finish
+        if not -250 <= audio_offset_ms <= 250:
+            raise ValueError("Audio offset must be within ±250 ms.")
+        sound = torch.from_numpy(finish(sound.numpy(), rate, source, auto_sync, audio_offset_ms))
+    else:
+        sound = sound[:, :wanted]
     if sound.shape[1] < wanted:
         sound = torch.nn.functional.pad(sound, (0, wanted - sound.shape[1]))
     if sound.shape[0] == 1:
@@ -184,7 +208,10 @@ class MiniMaxH3VideoAudioSave:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"source": ("H3_AUDIO_CLIP",), "generated": ("AUDIO",),
-                             "filename_prefix": ("STRING", {"default": "video/MiniMax_H3_08_Video_Audio"})}}
+                             "filename_prefix": ("STRING", {"default": "video/MiniMax_H3_08_Video_Audio"})},
+                "optional": {"auto_sync": ("BOOLEAN", {"default": False, "tooltip": "Loop only: conservative motion/audio alignment."}),
+                             "audio_offset_ms": ("INT", {"default": 0, "min": -250, "max": 250, "step": 1,
+                                                         "tooltip": "Loop only. Negative advances audio. Nonzero overrides auto_sync."})}}
 
     RETURN_TYPES = ("VIDEO", "STRING")
     RETURN_NAMES = ("video", "saved_path")
@@ -193,7 +220,8 @@ class MiniMaxH3VideoAudioSave:
     OUTPUT_NODE = True
     DESCRIPTION = "元MP4映像をstream-copyし、H3生成音声へ差し替える。映像を再エンコードしません。"
 
-    def save(self, source, generated, filename_prefix="video/MiniMax_H3_08_Video_Audio"):
+    def save(self, source, generated, filename_prefix="video/MiniMax_H3_08_Video_Audio",
+             auto_sync=False, audio_offset_ms=0):
         import folder_paths
         from comfy_api.latest import InputImpl, io, ui
 
@@ -214,7 +242,8 @@ class MiniMaxH3VideoAudioSave:
         try:
             with tempfile.TemporaryDirectory(prefix="h3-video-audio-", dir=temp_dir) as temporary:
                 wav = Path(temporary) / "generated.wav"
-                write_wave(wav, generated, float(source["duration"]))
+                write_wave(wav, generated, float(source["duration"]), source=source,
+                           auto_sync=auto_sync, audio_offset_ms=audio_offset_ms)
                 command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
                            "-i", str(path), "-i", str(wav), "-map", "0:v:0", "-map", "1:a:0",
                            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",

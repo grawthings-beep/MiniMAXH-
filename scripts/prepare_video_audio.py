@@ -46,8 +46,8 @@ def build(profile: str, project: Path = ROOT):
 
     add("LoadVideo", outputs=(("VIDEO", "VIDEO"),), widgets=("",), title="01 · 完成MP4をアップロード")
     add("MiniMaxH3VideoAudioClip", inputs=(("video", "VIDEO"),),
-        outputs=(("source", "H3_AUDIO_CLIP"), ("actual_clip", "STRING")), widgets=(.2,),
-        title="解析用0.2MP / 元MP4は変更しない")
+        outputs=(("source", "H3_AUDIO_CLIP"), ("actual_clip", "STRING")), widgets=(.2, False),
+        title="解析設定 · ループ動画は loop_audio をON")
     add("PreviewAny", inputs=(("source", "*"),), outputs=(("STRING", "STRING"),),
         title="実際の解析尺・解像度")
     add("MiniMaxH3VideoAudioPrompt", outputs=(("STRING", "STRING"),),
@@ -58,11 +58,14 @@ def build(profile: str, project: Path = ROOT):
         title="03 · 映像latent固定 / 音声だけ生成")
     add("MiniMaxH3VideoAudioSave", inputs=(("source", "H3_AUDIO_CLIP"), ("generated", "AUDIO")),
         outputs=(("video", "VIDEO"), ("saved_path", "STRING")),
-        widgets=("video/MiniMax_H3_08_Video_Audio",), title="04 · 元映像をコピー + H3音声で保存")
+        widgets=("video/MiniMax_H3_08_Video_Audio", False, 0), title="04 · MP4保存 / ループ時のみ同期調整（−で音を早める）")
     by_type["MarkdownNote"]["widgets_values"] = [
         "## 08 · 完成動画にH3で効果音・吐息を追加\n\n"
         "4.5〜15秒のMP4を左へアップロード。MP3や声の見本は不要。音の指示を全文1欄へ。"
         "映像は解析時だけ24fps・初期0.2MPへ縮小し、H3の映像latentは固定。音声だけ生成します。\n\n"
+        "ループ動画は loop_audio をON。前後を循環参照し、1周分を出力します。"
+        "保存ノードの auto_sync は明確なズレのみ補正。音が遅ければ audio_offset_ms を −80 などに。"
+        "0以外は手動優先。通常時はどちらも無効。\n\n"
         "出力時は元MP4の映像ストリームをコピーし、生成音声へ差し替えます。"
         "元の音声を残すミックスではありません。映像を再エンコードしません。\n\n"
         "音のタイミング・吐息の自然さ・不要な声の抑制は保証できません。"
@@ -85,7 +88,7 @@ def build(profile: str, project: Path = ROOT):
     by_type["VAEDecodeAudio"]["title"] = "H3生成音声だけデコード"
     by_type["MiniMaxH3ReleaseVRAMLatent"]["title"] = "H3を解放 → 音声デコード"
 
-    workflow = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"MiniMAXH-/video-to-audio/{profile}/v3")),
+    workflow = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"MiniMAXH-/video-to-audio/{profile}/v4")),
                 "revision": 0, "version": 0.4, "nodes": nodes, "links": [], "groups": [], "config": {},
                 "extra": {"ds": {"scale": .7, "offset": [30, 30]},
                           "video_audio": {"model_profile": profile, "video_noise_mask": 0,
@@ -133,7 +136,7 @@ def build(profile: str, project: Path = ROOT):
         workflow["links"].append([len(workflow["links"]) + 1, origin["id"], 0, target["id"], bi, "VAE"])
 
     layout = {"LoadVideo": (40, 80, 560, 650), "MiniMaxH3VideoAudioClip": (40, 790, 560, 220),
-              "PreviewAny": (40, 1080, 560, 230), "MarkdownNote": (40, 1380, 560, 600),
+              "PreviewAny": (40, 1080, 560, 230), "MarkdownNote": (40, 1380, 560, 650),
               "MiniMaxH3VideoAudioPrompt": (700, 80, 620, 850),
               "UNETLoader": (1420, 80, 540, 140), "CLIPLoader": (1420, 300, 540, 160),
               "MiniMaxH3R2VLoRA": (1420, 540, 540, 230),

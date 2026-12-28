@@ -105,6 +105,9 @@ def verify(workflow, manifest, comfyui_root=None):
     route(decoder, "vae", vaes["minimax_h3_audio_vae_fp32.safetensors"])
     route(saver, "source", source)
     route(saver, "generated", decoder)
+    if (source["widgets_values"] != [.2, False] or
+            saver["widgets_values"] != ["video/MiniMax_H3_08_Video_Audio", False, 0]):
+        raise RuntimeError("08 must default to normal audio, sync OFF and zero offset")
     if workflow.get("extra", {}).get("video_audio", {}).get("original_video_stream_copy") is not True:
         raise RuntimeError("08 must preserve original compressed video")
     groups = [g["bounding"] for g in workflow["groups"]]
