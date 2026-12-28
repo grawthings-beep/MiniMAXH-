@@ -95,7 +95,7 @@ def import_workflow(source: Path) -> dict:
         "model_profile": "eros-beta5-w4a8-mystic-v5",
         "gpu_generation_verified": False,
     }
-    return upgrade_quality(workflow)
+    return add_loop(upgrade_quality(workflow))
 
 
 def upgrade_quality(workflow):
@@ -158,6 +158,82 @@ def upgrade_quality(workflow):
             inputs=[dict(name="samples", type=typ, link=new)],
             outputs=[dict(name=typ, type=typ, links=[link])],
             widgets_values=[True, name], widgets_values_named=dict(enabled=True, label=name)))
+    return workflow
+
+
+def add_loop(workflow):
+    """Add the two-stage loop to the 00 template, preserving user-facing switches."""
+    nodes = {node["id"]: node for node in workflow["nodes"]}
+    edges = {edge[0]: edge for edge in workflow["links"]}
+    if workflow["last_node_id"] != 622:
+        raise ValueError("Expected the FoxHunter 00 handoff layout before adding loop nodes")
+
+    def add(key, kind, title, pos, size, outputs, *, collapsed=False, mode=0):
+        node = dict(id=key, type=kind, title=title, pos=pos, size=size,
+                    order=len(workflow["nodes"]), flags={"collapsed": collapsed}, mode=mode,
+                    properties={"Node name for S&R": kind}, inputs=[],
+                    outputs=[dict(name=name, type=typ, links=[]) for name, typ in outputs],
+                    widgets_values=[])
+        workflow["nodes"].append(node)
+        nodes[key] = node
+        workflow["last_node_id"] = key
+        return node
+
+    def connect(key, name, src, slot=0):
+        output = nodes[src]["outputs"][slot]
+        inputs = nodes[key]["inputs"]
+        workflow["last_link_id"] += 1
+        lid = workflow["last_link_id"]
+        workflow["links"].append([lid, src, slot, key, len(inputs), output["type"]])
+        output["links"].append(lid)
+        inputs.append(dict(name=name, type=output["type"], link=lid))
+
+    def redirect(lid, key, slot=0):
+        edge = edges[lid]
+        nodes[edge[1]]["outputs"][edge[2]]["links"].remove(lid)
+        edge[1:3] = [key, slot]
+        nodes[key]["outputs"][slot]["links"].append(lid)
+
+    control = add(630, "FoxHunterLoopToggle", "Seamless Loop · 画像1枚 → 両端＋音声",
+                  [2040, 6336], [372, 84], [("loop", "BOOLEAN")])
+    control.update(widgets_values=[False], widgets_values_named={"enabled": False},
+                   color="#16433b", bgcolor="#18332f")
+
+    # #459 contains the reference information, but not the old manual guides.
+    # Do not carry stage-one keyframes onto the refined spatial grid.
+    for key, name, latent, pos in [(631, "Preview", 254, [3648, 6480]),
+                                    (632, "Upscale", 604, [7332, 6756])]:
+        add(key, "FoxHunterLoopGuide", "Loop · " + name, pos, [300, 162],
+            [("positive", "CONDITIONING")])
+        connect(key, "positive", 459)
+        connect(key, "latent", latent)
+        connect(key, "vae", 171)
+        connect(key, "enabled", 630)
+        connect(key, "image", 417)
+    connect(631, "normal", 279)
+    for lid in (44009, 44010, 44011):
+        redirect(lid, 631)
+    redirect(81554, 632)
+
+    # Keep the raw AV latents available to the upscaler and handoff. Each
+    # video encoder gets one independent trim, never a pre-trimmed input.
+    for key, mux, pos in [(633, 34, [7656, 6756]), (634, 18, [4284, 6552]),
+                          (635, 134, [5136, 6552]), (636, 144, [5988, 6552])]:
+        final = mux == 34
+        add(key, "FoxHunterLoopFinish", "Loop · " + ("Final" if final else f"Preview {key - 633}"),
+            pos, [300, 124], [("IMAGE", "IMAGE"), ("AUDIO", "AUDIO")],
+            collapsed=not final, mode=nodes[mux]["mode"])
+        image, audio = (port["link"] for port in nodes[mux]["inputs"][:2])
+        connect(key, "images", *edges[image][1:3])
+        connect(key, "fps", 170 if final else 169)
+        connect(key, "enabled", 630)
+        connect(key, "audio", *edges[audio][1:3])
+        redirect(image, key)
+        redirect(audio, key, 1)
+        # VHS otherwise pads audio with silence before "-shortest", which
+        # can leave an extra AAC packet at the end of a loop.
+        connect(mux, "trim_to_audio", 630)
+        nodes[mux]["inputs"][-1]["widget"] = {"name": "trim_to_audio"}
     return workflow
 
 

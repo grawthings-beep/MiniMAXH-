@@ -10,11 +10,19 @@ from urllib.request import Request, urlopen
 
 
 def resolve_mode(template, mode="auto"):
-    """The compiled 00 export omits #272 when FIRST FRAME is bypassed."""
-    if mode not in ("auto", "i2va", "ref2va"):
-        raise ValueError("一括生成のモードは auto / i2va / ref2va を指定してください。")
+    """Explicit batch modes override 00; LOOP takes priority over FIRST FRAME."""
+    if mode not in ("auto", "i2va", "ref2va", "loop"):
+        raise ValueError("一括生成のモードは auto / i2va / ref2va / loop を指定してください。")
     if mode != "auto":
         return mode
+    toggle = template.get("630")
+    if isinstance(toggle, dict) and toggle.get("class_type") == "FoxHunterLoopToggle":
+        enabled = toggle.get("inputs", {}).get("enabled")
+        if not isinstance(enabled, bool):
+            raise ValueError("LOOP (#630) を判定できません。一括生成のモードを手動で選択してください。")
+        if enabled:
+            return "loop"
+    # The compiled 00 export omits #272 when FIRST FRAME is bypassed.
     if "272" not in template:
         return "ref2va"
     guide = template["272"]
@@ -46,7 +54,7 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
     for key in list(ref):
         if key.startswith(("ref_images.", "ref_videos.", "ref_video_audios.", "ref_audios.")):
             del ref[key]
-    if any(str(key) in graph for key in range(900001, 900007)):
+    if any(str(key) in graph for key in range(900001, 900010 if mode == "loop" else 900007)):
         raise ValueError("Batch用ノードIDが既に使用されています")
     graph["900001"] = {"class_type": "LoadImage", "inputs": {"image": image}}
     ref.update({"prompt": prompt, "ref_images.ref_image_0": ["900001", 0]})
@@ -60,10 +68,16 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
     if graph.get("459", {}).get("class_type") == "MiniMaxH3RefModApply":
         inputs("459", "MiniMaxH3RefModApply")["conditioning"] = conditioning
         conditioning = ["459", 0]
-    # Like 00, stage two refines the upscaled samples using the original
-    # conditioning. Never feed it a keyframe encoded at stage-one resolution.
-    inputs("135:29", "BasicGuider")["conditioning"] = conditioning
-    if mode == "i2va":
+    # Never feed the upscaler keyframes encoded at stage-one resolution.
+    upscale_conditioning = conditioning
+    if mode == "loop":
+        for key, latent in (("900007", ["5", 1]), ("900008", ["604", 0])):
+            graph[key] = {"class_type": "FoxHunterLoopGuide", "inputs": {
+                "positive": conditioning, "latent": latent, "vae": ref["vae"],
+                "enabled": True, "image": ["900001", 0],
+            }}
+        conditioning, upscale_conditioning = ["900007", 0], ["900008", 0]
+    elif mode == "i2va":
         # Rebuild 276 -> 274 -> 272 from the row, even when the template
         # was exported with the guide bypassed. Do not retain loader media.
         graph["900004"] = {"class_type": "GetImageSize", "inputs": {"image": ["900001", 0]}}
@@ -78,6 +92,7 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
         }}
         conditioning = ["900006", 0]
     inputs("133:130", "BasicGuider")["conditioning"] = conditioning
+    inputs("135:29", "BasicGuider")["conditioning"] = upscale_conditioning
     first.update(guider=["133:130", 0], latent_image=["5", 1])
     # These two inputs are supplied by Use Everywhere in the canvas. Some API
     # exports omit virtual wires; the normal FoxHunter video-settings subgraph
@@ -94,6 +109,14 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
     save.update(images=["900002", 0], audio=["900003", 0], frame_rate=24,
                 format="video/h264-mp4", filename_prefix=prefix, save_output=True,
                 pingpong=False, loop_count=0)
+    if mode == "loop" or save.get("trim_to_audio") == ["630", 0]:
+        save["trim_to_audio"] = mode == "loop"
+    if mode == "loop":
+        graph["900009"] = {"class_type": "FoxHunterLoopFinish", "inputs": {
+            "images": save["images"], "audio": save["audio"],
+            "fps": float(save["frame_rate"]), "enabled": True,
+        }}
+        save.update(images=["900009", 0], audio=["900009", 1])
     for key in ("meta_batch", "vae"):
         save.pop(key, None)
 

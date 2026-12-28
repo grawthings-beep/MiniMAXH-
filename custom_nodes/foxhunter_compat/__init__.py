@@ -5,6 +5,8 @@ dependencies) into the isolated FoxFur container.
 """
 from .extend import FoxHunterAppendVideo, FoxHunterVideoTail, FoxHunterExtendPlan, FoxHunterExtendSelect
 from .handoff import FoxHunterMotionContext, FoxHunterSaveTail, FoxHunterRefineContext
+from .loop_guide import FoxHunterLoopToggle, FoxHunterLoopGuide
+from .loop_finish import FoxHunterLoopFinish
 from .refine import FoxHunterRefineSigmas, FoxHunterUpscaleChoice, FoxHunterUpscale
 from .swap import FoxHunterSwapClip, FoxHunterSwapPrompt
 
@@ -56,6 +58,9 @@ NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
                        "FoxHunterExtendSelect": FoxHunterExtendSelect,
                        "FoxHunterRefineContext": FoxHunterRefineContext,
                        "FoxHunterSaveTail": FoxHunterSaveTail,
+                       "FoxHunterLoopToggle": FoxHunterLoopToggle,
+                       "FoxHunterLoopGuide": FoxHunterLoopGuide,
+                       "FoxHunterLoopFinish": FoxHunterLoopFinish,
                        "FoxHunterRefineSigmas": FoxHunterRefineSigmas,
                        "FoxHunterUpscaleChoice": FoxHunterUpscaleChoice,
                        "FoxHunterUpscale": FoxHunterUpscale,

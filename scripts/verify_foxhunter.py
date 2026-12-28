@@ -21,6 +21,7 @@ REQUIRED_CUSTOM_TYPES = {
     "MiniMaxLowVRAMAttention", "MiniMaxChunkFeedForward",
     "ModelPreviewOverrideKJ", "FoxHunterUpscaleChoice", "FoxHunterUpscale",
     "FoxHunterRefineSigmas", "FoxHunterSaveTail",
+    "FoxHunterLoopToggle", "FoxHunterLoopGuide", "FoxHunterLoopFinish",
 }
 
 
@@ -29,10 +30,22 @@ def validate(workflow: dict, manifest: dict) -> None:
     preset = CHECKPOINTS[key]
     root = {n["id"]: n for n in workflow["nodes"]}
     definitions = {g["id"]: g for g in workflow["definitions"]["subgraphs"]}
-    assert len(root) == 173 and len(definitions) == 6
-    assert len(workflow["links"]) == 259
+    assert len(root) == 180 and len(definitions) == 6
+    assert len(workflow["links"]) == 290
     assert all(link[1] in root and link[3] in root for link in workflow["links"])
     assert len({link[0] for link in workflow["links"]}) == len(workflow["links"])
+    assert root[630]["widgets_values"] == [False]
+    edges = {e[0]: e for e in workflow["links"]}
+    for key, latent in ((631, 254), (632, 604)):
+        assert root[key]["type"] == "FoxHunterLoopGuide"
+        ports = {port["name"]: edges[port["link"]][1:3] for port in root[key]["inputs"]}
+        assert ports == dict(positive=[459, 0], latent=[latent, 0], vae=[171, 0],
+                             enabled=[630, 0], image=[417, 0],
+                             **({"normal": [279, 0]} if key == 631 else {}))
+    for key, mux in ((633, 34), (634, 18), (635, 134), (636, 144)):
+        assert root[key]["type"] == "FoxHunterLoopFinish"
+        for slot in (0, 1):
+            assert edges[root[mux]["inputs"][slot]["link"]][1:3] == [key, slot]
     assert root[171]["type"] in definitions
     assert root[171]["widgets_values"][0] == preset.filename
     assert root[171]["widgets_values_named"]["unet_name"] == preset.filename

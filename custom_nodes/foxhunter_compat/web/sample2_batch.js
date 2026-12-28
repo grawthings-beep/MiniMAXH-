@@ -24,9 +24,10 @@ function openBatch() {
     const modeLabel = el("label", "全件の画像の使い方 ");
     const mode = el("select");
     mode.style.cssText = "display:block;width:100%;padding:8px;margin:6px 0 14px;font-size:16px";
-    mode.add(new Option("自動：00 の FIRST FRAME に従う", "auto"));
+    mode.add(new Option("自動：00 の LOOP 優先、OFF なら FIRST FRAME に従う", "auto"));
     mode.add(new Option("I2VA：各画像を最初のフレームに指定", "i2va"));
     mode.add(new Option("Ref2VA：各画像を参照のみに使用", "ref2va"));
+    mode.add(new Option("LOOP：各画像を先頭と末尾に指定＋音声ループ", "loop"));
     modeLabel.append(mode);
     const add = el("input"); add.type = "file"; add.multiple = true; add.accept = ".png,.jpg,.jpeg,.webp,.txt";
     const list = el("div"), start = el("button", "登録した順に生成"), close = el("button", "閉じる");
@@ -58,7 +59,7 @@ function openBatch() {
     const observe = async id => {
         clearTimeout(timer);
         const state = await json("/foxhunter/batch/" + id);
-        const modeName = {i2va:"I2VA", ref2va:"Ref2VA"}[state.mode];
+        const modeName = {i2va:"I2VA", ref2va:"Ref2VA", loop:"LOOP"}[state.mode];
         status.textContent = (modeName ? modeName + "： " : "") +
             (state.running ? "Pod受付済み。タブは閉じても構いません。\n" : "一括処理終了\n") +
             state.rows.map((r, i) => (i+1) + ". " + r.label + "　" + r.state + "　" + r.detail).join("\n");
@@ -88,10 +89,16 @@ function openBatch() {
             if (!graph["133:129"] || !graph["135:26"] || !graph["604"]) {
                 throw new Error("FoxHunterの Preview #2 と Final Upscale Pass をON、Single PassをOFFにしてください。");
             }
-            // Prefer the canvas mode when a virtual link hides the guide in the API export.
-            const guide = workflow?.nodes?.find(n => String(n.id) === "272" && n.type === "MiniMaxH3AddGuide");
-            const selected = mode.value === "auto" && guide?.mode != null
-                ? (guide.mode === 0 ? "i2va" : "ref2va") : mode.value;
+            let selected = mode.value;
+            if (selected === "auto") {
+                // Virtual links may hide either control in the API export.
+                const loop = workflow?.nodes?.find(n => String(n.id) === "630" && n.type === "FoxHunterLoopToggle");
+                const active = graph["630"]?.class_type === "FoxHunterLoopToggle"
+                    ? graph["630"].inputs.enabled : loop?.mode === 0 && loop.widgets_values?.[0];
+                const guide = workflow?.nodes?.find(n => String(n.id) === "272" && n.type === "MiniMaxH3AddGuide");
+                if (active === true) selected = "loop";
+                else if (!active && guide?.mode != null) selected = guide.mode === 0 ? "i2va" : "ref2va";
+            }
             const rows = [];
             for (const job of jobs) {
                 status.textContent = "画像を登録中 " + (rows.length+1) + " / " + jobs.length;

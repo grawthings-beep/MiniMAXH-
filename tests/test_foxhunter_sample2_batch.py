@@ -32,6 +32,7 @@ def exported_fixture():
     api["34"]["inputs"].update(save_output=False)
     del api["459"]  # standard (RefMods bypassed) export
     del api["272"]  # FIRST FRAME bypassed
+    api.pop("630", None)  # also cover exports from before LOOP was added
     return api
 
 
@@ -84,6 +85,72 @@ class BatchTests(unittest.TestCase):
         ref_only = build_prompt(template, "a.png", "A", "out", mode="ref2va")
         self.assertEqual(ref_only["133:130"]["inputs"]["conditioning"], ["459",0])
         self.assertNotIn("900006", ref_only)
+
+    def test_loop_guides_both_passes_and_finishes_only_final_av(self):
+        template = exported_fixture()
+        template["630"] = {"class_type":"FoxHunterLoopToggle", "inputs":{"enabled":True}}
+        template["272"] = {"class_type":"MiniMaxH3AddGuide", "inputs":{"image":["417",0]}}
+        for guider, guide in (("133:130", "631"), ("135:29", "632")):
+            template[guider]["inputs"]["conditioning"] = [guide, 0]
+            template[guide] = {"class_type":"FoxHunterLoopGuide", "inputs":{
+                "enabled":["630",0], "image":["417",0]}}
+        template["633"] = {"class_type":"FoxHunterLoopFinish", "inputs":{"enabled":["630",0]}}
+        template["34"]["inputs"].update(images=["633",0], audio=["633",1], trim_to_audio=["630",0])
+        for name, base in (("one.png", "5"), ("two.jpg", "459")):
+            if base == "459":
+                template["459"] = {"class_type":"MiniMaxH3RefModApply", "inputs":{"mods":["458",0]}}
+            graph = build_prompt(template, name, name, "out")
+            self.assertTrue({"272","417","630","631","632","633"}.isdisjoint(graph))
+            self.assertIs(graph["34"]["inputs"]["trim_to_audio"], True)
+            self.assertEqual(graph["900001"]["inputs"]["image"], name)
+            self.assertEqual(graph["5"]["inputs"]["ref_images.ref_image_0"], ["900001",0])
+            for guider, latent in (("133:130", ["5",1]), ("135:29", ["604",0])):
+                guide, slot = graph[guider]["inputs"]["conditioning"]
+                self.assertEqual(slot, 0)
+                self.assertEqual(graph[guide], {"class_type":"FoxHunterLoopGuide", "inputs":{
+                    "positive":[base,0], "image":["900001",0], "enabled":True,
+                    "latent":latent, "vae":["171:2",0]}})
+            if base == "459":
+                self.assertEqual(graph["459"]["inputs"]["conditioning"], ["5",0])
+            self.assertEqual(graph["604"]["inputs"]["samples"], ["133:129",1])
+            finish, = [k for k,n in graph.items() if n["class_type"] == "FoxHunterLoopFinish"]
+            save = graph["34"]["inputs"]
+            self.assertEqual((save["images"], save["audio"]), ([finish,0], [finish,1]))
+            self.assertEqual(graph[finish]["inputs"], {"images":["900002",0], "audio":["900003",0],
+                                                      "fps":24.0, "enabled":True})
+            self.assertEqual(save["frame_rate"], 24)
+            for decoder in ("900002", "900003"):
+                self.assertEqual(graph[decoder]["inputs"]["samples"], ["135:26",0])
+        self.assertEqual(template["34"]["inputs"]["images"], ["633",0])
+        self.assertEqual(template["631"]["inputs"]["image"], ["417",0])
+
+    def test_loop_selection_and_overrides(self):
+        template = exported_fixture()
+        def classes(mode="auto"):
+            graph = build_prompt(template, "a.png", "A", "out", mode=mode)
+            return [n["class_type"] for n in graph.values()]
+
+        self.assertEqual(classes("loop").count("FoxHunterLoopGuide"), 2)
+        template["630"] = {"class_type":"FoxHunterLoopToggle", "inputs":{"enabled":False}}
+        self.assertNotIn("FoxHunterLoopFinish", classes())
+        self.assertIn("FoxHunterLoopFinish", classes("loop"))
+        template["272"] = {"class_type":"MiniMaxH3AddGuide", "inputs":{}}
+        self.assertIn("MiniMaxH3AddGuide", classes())
+        template["630"]["inputs"]["enabled"] = True
+        template["34"]["inputs"]["trim_to_audio"] = ["630",0]
+        self.assertIn("FoxHunterLoopFinish", classes())
+        for mode in ("ref2va", "i2va"):
+            nodes = classes(mode)
+            self.assertNotIn("FoxHunterLoopGuide", nodes)
+            self.assertNotIn("FoxHunterLoopFinish", nodes)
+            self.assertNotIn("FoxHunterLoopToggle", nodes)
+            self.assertEqual("MiniMaxH3AddGuide" in nodes, mode == "i2va")
+        template["630"]["inputs"]["enabled"] = ["7",0]
+        with self.assertRaisesRegex(ValueError, "LOOP"):
+            classes()
+        template["900009"] = {"class_type":"LoadImage", "inputs":{}}
+        with self.assertRaisesRegex(ValueError, "Batch"):
+            classes("loop")
 
     def test_invalid_export_is_not_queued(self):
         template = exported_fixture()

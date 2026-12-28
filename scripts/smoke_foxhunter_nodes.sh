@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 cd "${COMFYUI_ROOT:-/opt/ComfyUI}"
+python /opt/minimax-h3/scripts/smoke_foxhunter_loop.py
 python main.py --cpu --listen 127.0.0.1 --port 8191 \
   > /tmp/foxhunter-comfy-smoke.log 2>&1 &
 smoke_pid=$!

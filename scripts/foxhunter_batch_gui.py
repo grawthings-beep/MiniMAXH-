@@ -115,8 +115,8 @@ def main():
     image_mode = tk.StringVar(value="auto")
     choices = ttk.Frame(win)
     choices.grid(row=3, column=1, sticky="w")
-    for value, label in (("auto", "自動（API JSONに従う）"), ("i2va", "I2VA（先頭固定）"),
-                         ("ref2va", "Ref2VA（参照のみ）")):
+    for value, label in (("auto", "自動（API JSON）"), ("i2va", "I2VA（先頭）"),
+                         ("ref2va", "Ref2VA（参照）"), ("loop", "LOOP（両端＋音声）")):
         choice = ttk.Radiobutton(choices, text=label, variable=image_mode, value=value)
         choice.pack(side="left", padx=4)
         buttons.append(choice)

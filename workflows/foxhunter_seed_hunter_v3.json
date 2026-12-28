@@ -1,8 +1,8 @@
 {
   "id": "366cd2a2-d9b7-4510-88ea-6fba134b0e3e",
   "revision": 0,
-  "last_node_id": 622,
-  "last_link_id": 82410,
+  "last_node_id": 636,
+  "last_link_id": 82441,
   "nodes": [
     {
       "id": 180,
@@ -37,7 +37,7 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            1277
+            82437
           ]
         }
       ],
@@ -74,7 +74,10 @@
           "name": "FLOAT",
           "type": "FLOAT",
           "links": [
-            1061
+            1061,
+            82428,
+            82433,
+            82438
           ]
         }
       ],
@@ -151,7 +154,8 @@
           "shape": 3,
           "type": "FLOAT",
           "links": [
-            1124
+            1124,
+            82423
           ]
         }
       ],
@@ -223,9 +227,7 @@
           "name": "positive",
           "type": "CONDITIONING",
           "links": [
-            44009,
-            44010,
-            44011
+            82421
           ]
         }
       ],
@@ -689,8 +691,8 @@
           "name": "AUDIO",
           "type": "AUDIO",
           "links": [
-            1269,
-            58367
+            58367,
+            82430
           ]
         }
       ],
@@ -738,8 +740,8 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            1268,
-            81424
+            81424,
+            82427
           ]
         }
       ],
@@ -787,8 +789,8 @@
           "name": "AUDIO",
           "type": "AUDIO",
           "links": [
-            1506,
-            58371
+            58371,
+            82435
           ]
         }
       ],
@@ -840,6 +842,14 @@
           "shape": 7,
           "type": "VAE",
           "link": null
+        },
+        {
+          "name": "trim_to_audio",
+          "type": "BOOLEAN",
+          "link": 82436,
+          "widget": {
+            "name": "trim_to_audio"
+          }
         }
       ],
       "outputs": [
@@ -944,8 +954,8 @@
           "name": "AUDIO",
           "type": "AUDIO",
           "links": [
-            1278,
-            58372
+            58372,
+            82440
           ]
         }
       ],
@@ -1076,6 +1086,14 @@
           "shape": 7,
           "type": "VAE",
           "link": null
+        },
+        {
+          "name": "trim_to_audio",
+          "type": "BOOLEAN",
+          "link": 82441,
+          "widget": {
+            "name": "trim_to_audio"
+          }
         }
       ],
       "outputs": [
@@ -1224,7 +1242,7 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            1505
+            82432
           ]
         }
       ],
@@ -1878,7 +1896,7 @@
           "name": "images",
           "type": "IMAGE",
           "links": [
-            17694
+            82422
           ]
         }
       ],
@@ -2834,6 +2852,14 @@
           "shape": 7,
           "type": "VAE",
           "link": null
+        },
+        {
+          "name": "trim_to_audio",
+          "type": "BOOLEAN",
+          "link": 82431,
+          "widget": {
+            "name": "trim_to_audio"
+          }
         }
       ],
       "outputs": [
@@ -4366,7 +4392,9 @@
             41489,
             41508,
             41509,
-            41536
+            41536,
+            82415,
+            82420
           ]
         },
         {
@@ -5148,7 +5176,7 @@
           "shape": 3,
           "type": "AUDIO",
           "links": [
-            16359
+            82425
           ]
         }
       ],
@@ -5315,7 +5343,8 @@
             5715,
             6464,
             6509,
-            11337
+            11337,
+            82412
           ]
         }
       ],
@@ -5430,6 +5459,14 @@
             "name": "save_output"
           },
           "link": 19013
+        },
+        {
+          "name": "trim_to_audio",
+          "type": "BOOLEAN",
+          "link": 82426,
+          "widget": {
+            "name": "trim_to_audio"
+          }
         }
       ],
       "outputs": [
@@ -5534,7 +5571,8 @@
           "type": "CONDITIONING",
           "links": [
             43897,
-            81554
+            82411,
+            82416
           ]
         },
         {
@@ -5847,7 +5885,9 @@
           "type": "VAE",
           "links": [
             1486,
-            1541
+            1541,
+            82413,
+            82418
           ]
         },
         {
@@ -10743,7 +10783,8 @@
           "name": "LATENT",
           "type": "LATENT",
           "links": [
-            80820
+            80820,
+            82417
           ]
         }
       ],
@@ -11453,6 +11494,417 @@
         "enabled": true,
         "label": "Single"
       }
+    },
+    {
+      "id": 630,
+      "type": "FoxHunterLoopToggle",
+      "title": "Seamless Loop · 画像1枚 → 両端＋音声",
+      "pos": [
+        2040,
+        6336
+      ],
+      "size": [
+        372,
+        84
+      ],
+      "order": 173,
+      "flags": {
+        "collapsed": false
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLoopToggle"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "loop",
+          "type": "BOOLEAN",
+          "links": [
+            82414,
+            82419,
+            82424,
+            82426,
+            82429,
+            82431,
+            82434,
+            82436,
+            82439,
+            82441
+          ]
+        }
+      ],
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "enabled": false
+      },
+      "color": "#16433b",
+      "bgcolor": "#18332f"
+    },
+    {
+      "id": 631,
+      "type": "FoxHunterLoopGuide",
+      "title": "Loop · Preview",
+      "pos": [
+        3648,
+        6480
+      ],
+      "size": [
+        300,
+        162
+      ],
+      "order": 174,
+      "flags": {
+        "collapsed": false
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLoopGuide"
+      },
+      "inputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 82411
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "link": 82412
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 82413
+        },
+        {
+          "name": "enabled",
+          "type": "BOOLEAN",
+          "link": 82414
+        },
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 82415
+        },
+        {
+          "name": "normal",
+          "type": "CONDITIONING",
+          "link": 82421
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            44009,
+            44010,
+            44011
+          ]
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 632,
+      "type": "FoxHunterLoopGuide",
+      "title": "Loop · Upscale",
+      "pos": [
+        7332,
+        6756
+      ],
+      "size": [
+        300,
+        162
+      ],
+      "order": 175,
+      "flags": {
+        "collapsed": false
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLoopGuide"
+      },
+      "inputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 82416
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "link": 82417
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 82418
+        },
+        {
+          "name": "enabled",
+          "type": "BOOLEAN",
+          "link": 82419
+        },
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 82420
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            81554
+          ]
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 633,
+      "type": "FoxHunterLoopFinish",
+      "title": "Loop · Final",
+      "pos": [
+        7656,
+        6756
+      ],
+      "size": [
+        300,
+        124
+      ],
+      "order": 176,
+      "flags": {
+        "collapsed": false
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLoopFinish"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82422
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 82423
+        },
+        {
+          "name": "enabled",
+          "type": "BOOLEAN",
+          "link": 82424
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 82425
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            17694
+          ]
+        },
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            16359
+          ]
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 634,
+      "type": "FoxHunterLoopFinish",
+      "title": "Loop · Preview 1",
+      "pos": [
+        4284,
+        6552
+      ],
+      "size": [
+        300,
+        124
+      ],
+      "order": 177,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLoopFinish"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82427
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 82428
+        },
+        {
+          "name": "enabled",
+          "type": "BOOLEAN",
+          "link": 82429
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 82430
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1268
+          ]
+        },
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            1269
+          ]
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 635,
+      "type": "FoxHunterLoopFinish",
+      "title": "Loop · Preview 2",
+      "pos": [
+        5136,
+        6552
+      ],
+      "size": [
+        300,
+        124
+      ],
+      "order": 178,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLoopFinish"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82432
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 82433
+        },
+        {
+          "name": "enabled",
+          "type": "BOOLEAN",
+          "link": 82434
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 82435
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1505
+          ]
+        },
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            1506
+          ]
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 636,
+      "type": "FoxHunterLoopFinish",
+      "title": "Loop · Preview 3",
+      "pos": [
+        5988,
+        6552
+      ],
+      "size": [
+        300,
+        124
+      ],
+      "order": 179,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLoopFinish"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82437
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 82438
+        },
+        {
+          "name": "enabled",
+          "type": "BOOLEAN",
+          "link": 82439
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 82440
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1277
+          ]
+        },
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            1278
+          ]
+        }
+      ],
+      "widgets_values": []
     }
   ],
   "links": [
@@ -11514,7 +11966,7 @@
     ],
     [
       1268,
-      176,
+      634,
       0,
       18,
       0,
@@ -11522,8 +11974,8 @@
     ],
     [
       1269,
-      177,
-      0,
+      634,
+      1,
       18,
       1,
       "AUDIO"
@@ -11538,7 +11990,7 @@
     ],
     [
       1277,
-      180,
+      636,
       0,
       144,
       0,
@@ -11546,8 +11998,8 @@
     ],
     [
       1278,
-      181,
-      0,
+      636,
+      1,
       144,
       1,
       "AUDIO"
@@ -11602,7 +12054,7 @@
     ],
     [
       1505,
-      187,
+      635,
       0,
       134,
       0,
@@ -11610,8 +12062,8 @@
     ],
     [
       1506,
-      188,
-      0,
+      635,
+      1,
       134,
       1,
       "AUDIO"
@@ -11858,15 +12310,15 @@
     ],
     [
       16359,
-      338,
-      0,
+      633,
+      1,
       34,
       1,
       "AUDIO"
     ],
     [
       17694,
-      165,
+      633,
       0,
       34,
       0,
@@ -12114,7 +12566,7 @@
     ],
     [
       44009,
-      279,
+      631,
       0,
       125,
       1,
@@ -12122,7 +12574,7 @@
     ],
     [
       44010,
-      279,
+      631,
       0,
       133,
       1,
@@ -12130,7 +12582,7 @@
     ],
     [
       44011,
-      279,
+      631,
       0,
       143,
       1,
@@ -12618,7 +13070,7 @@
     ],
     [
       81554,
-      459,
+      632,
       0,
       135,
       3,
@@ -13527,6 +13979,254 @@
       622,
       0,
       "LATENT"
+    ],
+    [
+      82411,
+      459,
+      0,
+      631,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      82412,
+      254,
+      0,
+      631,
+      1,
+      "LATENT"
+    ],
+    [
+      82413,
+      171,
+      0,
+      631,
+      2,
+      "VAE"
+    ],
+    [
+      82414,
+      630,
+      0,
+      631,
+      3,
+      "BOOLEAN"
+    ],
+    [
+      82415,
+      417,
+      0,
+      631,
+      4,
+      "IMAGE"
+    ],
+    [
+      82416,
+      459,
+      0,
+      632,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      82417,
+      604,
+      0,
+      632,
+      1,
+      "LATENT"
+    ],
+    [
+      82418,
+      171,
+      0,
+      632,
+      2,
+      "VAE"
+    ],
+    [
+      82419,
+      630,
+      0,
+      632,
+      3,
+      "BOOLEAN"
+    ],
+    [
+      82420,
+      417,
+      0,
+      632,
+      4,
+      "IMAGE"
+    ],
+    [
+      82421,
+      279,
+      0,
+      631,
+      5,
+      "CONDITIONING"
+    ],
+    [
+      82422,
+      165,
+      0,
+      633,
+      0,
+      "IMAGE"
+    ],
+    [
+      82423,
+      170,
+      0,
+      633,
+      1,
+      "FLOAT"
+    ],
+    [
+      82424,
+      630,
+      0,
+      633,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82425,
+      338,
+      0,
+      633,
+      3,
+      "AUDIO"
+    ],
+    [
+      82426,
+      630,
+      0,
+      34,
+      6,
+      "BOOLEAN"
+    ],
+    [
+      82427,
+      176,
+      0,
+      634,
+      0,
+      "IMAGE"
+    ],
+    [
+      82428,
+      169,
+      0,
+      634,
+      1,
+      "FLOAT"
+    ],
+    [
+      82429,
+      630,
+      0,
+      634,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82430,
+      177,
+      0,
+      634,
+      3,
+      "AUDIO"
+    ],
+    [
+      82431,
+      630,
+      0,
+      18,
+      4,
+      "BOOLEAN"
+    ],
+    [
+      82432,
+      187,
+      0,
+      635,
+      0,
+      "IMAGE"
+    ],
+    [
+      82433,
+      169,
+      0,
+      635,
+      1,
+      "FLOAT"
+    ],
+    [
+      82434,
+      630,
+      0,
+      635,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82435,
+      188,
+      0,
+      635,
+      3,
+      "AUDIO"
+    ],
+    [
+      82436,
+      630,
+      0,
+      134,
+      4,
+      "BOOLEAN"
+    ],
+    [
+      82437,
+      180,
+      0,
+      636,
+      0,
+      "IMAGE"
+    ],
+    [
+      82438,
+      169,
+      0,
+      636,
+      1,
+      "FLOAT"
+    ],
+    [
+      82439,
+      630,
+      0,
+      636,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82440,
+      181,
+      0,
+      636,
+      3,
+      "AUDIO"
+    ],
+    [
+      82441,
+      630,
+      0,
+      144,
+      4,
+      "BOOLEAN"
     ]
   ],
   "groups": [

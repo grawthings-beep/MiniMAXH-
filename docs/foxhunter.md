@@ -130,6 +130,28 @@ establish image quality and practical VRAM limits.
 RunPod examples: `runpod-template.foxhunter-community-cu128.example.json` and
 `runpod-template.foxhunter-fast-cu130.example.json`.
 
+## 00 — 画像1枚から音声付きループを作る
+
+1. 更新版 `00_FoxFur_Seed_Hunter_v3` を開き、**Normal** のまま Media Loader の
+   `Picture 1` に画像を1枚だけ入れる。出力の縦横比を画像に合わせる。
+2. `Switch Current Prompt Editor` の下の **Seamless Loop · 画像1枚 → 両端＋音声**
+   （#630）を **ON**。手動の FIRST FRAME / LAST FRAME は両方OFFでよい。
+   ループ時はこの2つのガイドより #630 が優先される。Picture 2 を足すと別の参照としては残る。
+3. まず5秒、固定カメラで、元の姿勢に戻るひと続きの動作を指定する。
+   音は一定の環境音をベースにし、目立つ効果音や台詞は境界をまたがせない。
+   候補を見てから拡大する場合は **ループONのまま** シードと入力を変えず、
+   候補を選び `Enable Upscale Pass` をONにする。拡大する場合は Single Pass はOFF。
+   最初の比較は RIFE・Anime-Style Frame Rate ともにOFF推奨。
+4. 音声付きの Final Video を繰り返し再生して確認する。Wan、別の音付け工程、
+   追加モデル・環境変数は不要。OFFに戻すと従来の手動ガイドと通常出力に戻る。
+
+1段目とLBH拡大後の2段目で、各解像度の先頭・最終フレームを同じ元絵でガイドする。
+プレビューも完成版も、各MP4の直前だけで重複する終点を外し、映像の実尺に合わせた音声の
+境界を最大30msクロスフェードする。124枚なら24fpsで123枚、RIFE 48fpsで246枚（どちらも5.125秒）。
+中央の効果音を時間移動させず、逆再生や無音の挿入もしない。ファイルは1周分。
+ガイドは画像の強制置換ではないため、姿勢や動きの速度、音の内容、再生アプリ側の周回の間まで
+完全に一致する保証はない。延長・Dialogue専用モードとは併用しない。
+
 ## 00 — 追加LoRAセット（任意）
 
 `H3_FOXHUNTER_EXTRA_LORAS=1` で `base` / `all` の起動時に3本（計265,561,568 bytes）を
@@ -252,7 +274,7 @@ Euler/simple、CFG相当1。外見は手入力で、追加の自動記述モデ�
 取得できた場合、02 の追加LoRAノードの強度0＝OFF。まずOFFで比較し、必要なら徐々に上げる。
 00・01でも既存のLoRA欄から選択可。BFSやDMDの欄は入れ替えない。
 
-## 画像×プロンプトを一括登録する（サンプル2専用・I2VA / Ref2VA）
+## 画像×プロンプトを一括登録する（サンプル2専用・I2VA / Ref2VA / LOOP）
 
 画像1枚と全文プロンプト1本で、**サンプル2 → latent upscale → 第2パス → 音声付きMP4**を1件だけ実行します。サンプル1・3、低解像度プレビュー保存、RIFEは実行しません。映像と音は第2パスから取得します。元のワークフローは変更しません。
 
@@ -262,7 +284,8 @@ PC・iPhoneともに右下の「画像を一括登録」→「全件の画像の
 
 - **I2VA**：各行の画像を `<Picture 1>` に入れ、00と同じく1段目の `MiniMaxH3AddGuide` でフレーム0にも指定します。2段目は1段目の結果を拡大して処理します。元絵と画角を揃えてください。リサイズ・VAE処理があるためピクセル単位の一致は保証されません。
 - **Ref2VA**：画像は参照のみで、開始構図は固定しません。
-- **自動**（既定）：00の `<Picture 1> is FIRST FRAME` がONならI2VA、OFFならRef2VAです。WindowsクライアントはAPI JSONの先頭ガイド（#272）の有無で判定します。古いAPI JSONでもI2VAを明示選択できます。
+- **LOOP**：各行の画像1枚で生成・拡大の両方に先頭と末尾を指定し、音の境界も処理します。1件ずつ順番に実行します。
+- **自動**（既定）：00の Seamless Loop（#630）がONならLOOP、そうでなければ `<Picture 1> is FIRST FRAME` がONならI2VA、OFFならRef2VAです。WindowsクライアントはAPI JSONの #630 の値と先頭ガイド（#272）の有無で判定します。明示選択が自動判定より優先されます。
 
 例：`001.png`・`001.txt`・`002.jpg`・`002.txt` を一度に選択し「登録した順に生成」。Windows用クライアントの「画像を追加」では画像だけ複数選択すると同じフォルダの同名.txtも読み込みます。
 

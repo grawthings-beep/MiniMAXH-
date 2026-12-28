@@ -33,6 +33,8 @@ command -v ffmpeg >/dev/null
 command -v ffprobe >/dev/null
 test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/extend.py"
 test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/swap.py"
+test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/loop_guide.py"
+test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/loop_finish.py"
 mkdir -p "${MODEL_DIR}" "${COMFYUI_ROOT}/input" "${COMFYUI_ROOT}/output" \
   "${COMFYUI_ROOT}/temp" "${COMFYUI_ROOT}/user/default/workflows"
 python "${ROOT}/scripts/verify_foxhunter.py" --workflow "${WORKFLOW}" --manifest "${MANIFEST}"

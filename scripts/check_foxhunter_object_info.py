@@ -50,6 +50,7 @@ def main() -> None:
     if missing:
         raise SystemExit("[foxhunter] missing runtime node registrations: " + ", ".join(missing))
     assert REQUIRED_CUSTOM_TYPES <= registered.keys()
+    check_ports((node for node in workflow["nodes"] if 630 <= node["id"] <= 636), registered)
     check_ports((node for node in extend if 54 <= node["id"] <= 62), registered)
     for graph in anime:
         check_ports(graph["nodes"], registered)
