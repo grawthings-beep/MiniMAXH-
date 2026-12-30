@@ -49,7 +49,9 @@ class LoopLoras(unittest.TestCase):
                 rows = self.loader(extras="1", ready=ready)
                 seed = seed_workflow(manifest, ready)
                 source = next(n for n in seed["nodes"] if n["id"] == 554)
-                self.assertEqual(rows, source["widgets_values"][0]["loras"])
+                linear = source["widgets_values"][0]["loras"]
+                self.assertFalse(linear[0]["on"])
+                self.assertEqual(rows, [dict(linear[0], on=True), *linear[1:]])
                 self.assertEqual([("loras/" + r["name"], r["on"], r["sm"], r["sc"]) for r in rows[1:]],
                                  [(f["path"], False, f["strength"], f["strength"])
                                   for f in extras if f["path"] in ready])

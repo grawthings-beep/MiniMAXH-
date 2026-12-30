@@ -106,7 +106,7 @@ def plan_downloads(manifest, root, verify):
                 total_bytes=sum(f["size"] for f in pending))
 
 
-def seed_workflow(manifest, ready_loras=None):
+def seed_workflow(manifest, ready_loras=None, *, for_loop=False):
     """Keep the exposed widgets, nested loaders and live Pixaroma controls in sync."""
     workflow = json.loads((ROOT/"workflows/foxhunter_seed_hunter_v3.json").read_text(encoding="utf-8"))
     model = manifest.get("foxhunter_model", DEFAULT_MODEL)
@@ -137,6 +137,9 @@ def seed_workflow(manifest, ready_loras=None):
         inner[kind]["widgets_values_named"].update(fields)
     loader = next(n for n in workflow["nodes"] if n["id"] == 554 and n["type"] == "PixaromaLoraLoader")
     state = loader["widgets_values"][0]
+    if for_loop:
+        # 04 reads 00's picker. Preserve its original independent default.
+        state["loras"][0]["on"] = True
     for item in manifest.get("optional_loras", []):
         if ready_loras is not None and item["path"] not in ready_loras:
             continue

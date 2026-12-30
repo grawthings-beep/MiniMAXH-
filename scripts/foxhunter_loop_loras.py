@@ -4,9 +4,9 @@ from foxhunter_profiles import seed_workflow, select
 
 
 def add_loop_loras(add, key, model, extra_loras="0", ready_loras=None):
-    # Reuse 00's verified-file filter, defaults and three serialized UI states.
+    # Reuse the verified-file filter without inheriting 00 HQ's LoRA switch.
     manifest = select("base", extra_loras=extra_loras, model=model)
-    seed = seed_workflow(manifest, ready_loras)
+    seed = seed_workflow(manifest, ready_loras, for_loop=True)
     source = next(n for n in seed["nodes"] if n["id"] == 554 and n["type"] == "PixaromaLoraLoader")
     # Nodes 2.0 puts the 68px toolbar inside the node. Reserve space before
     # laying out the following nodes, even when every optional LoRA is ready.

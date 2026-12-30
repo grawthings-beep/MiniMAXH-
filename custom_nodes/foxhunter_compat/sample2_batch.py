@@ -102,6 +102,16 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
     if graph.get("459", {}).get("class_type") == "MiniMaxH3RefModApply":
         inputs("459", "MiniMaxH3RefModApply")["conditioning"] = conditioning
         conditioning = ["459", 0]
+    # Override the canvas LOOP state for an explicit row mode. Rebuild the
+    # picture-only HQ wiring here, not from the previously loaded media.
+    profile = graph.get("637", {})
+    hq = (mode != "loop" and profile.get("class_type") == "FoxHunterLinearProfile"
+          and profile["inputs"].get("enabled") is True)
+    if hq:
+        profile["inputs"]["loop"] = False
+        inputs("638", "FoxHunterLinearReference").update(
+            positive=conditioning, profile=["637", 0], picture="Picture 1")
+        conditioning = ["638", 0]
     # Never feed the upscaler keyframes encoded at stage-one resolution.
     upscale_conditioning = conditioning
     if mode == "loop":
@@ -137,9 +147,15 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
             first[key] = [src, 0]
     scale["samples"] = ["133:129", 1]  # #2 denoised_output, not sampler #1 or #3
     second.update(guider=["135:29", 0], latent_image=["604", 0])
-    for node, kind, vae_key in (("900002", "VAEDecode", "vae"),
+    finished = ["135:26", 0]
+    if hq:
+        finish = inputs("639", "FoxHunterLinearFinish")
+        finish.update(profile=["637", 0], legacy=finished, baseline=scale["samples"],
+                      positive=upscale_conditioning, vae=ref["vae"])
+        finished = ["639", 0]
+    for node, kind, vae_key in (("900002", "FoxHunterLinearDecode" if hq else "VAEDecode", "vae"),
                                 ("900003", "VAEDecodeAudio", "audio_vae")):
-        graph[node] = {"class_type": kind, "inputs": {"samples": ["135:26", 0], "vae": ref[vae_key]}}
+        graph[node] = {"class_type": kind, "inputs": {"samples": finished, "vae": ref[vae_key]}}
     save.update(images=["900002", 0], audio=["900003", 0], frame_rate=24,
                 format="video/h264-mp4", filename_prefix=prefix, save_output=True,
                 pingpong=False, loop_count=0)

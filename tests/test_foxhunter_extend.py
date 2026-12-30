@@ -45,8 +45,9 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.nodes[3]["widgets_values"][0], "[]")
         self.assertEqual(self.source(10, "references"), (3, 0))
         self.assertEqual(self.nodes[15]["type"], "FoxHunterVideoTail")
-        self.assertEqual(self.nodes[15]["widgets_values"], [22, 0.6, "MASK_39", "MP4"])
-        self.assertEqual(self.nodes[52]["widgets_values"], ["AUTO", True])
+        self.assertEqual(self.nodes[15]["widgets_values"], [22, 0.65, "MASK_39", "MP4"])
+        self.assertEqual(self.nodes[52]["widgets_values"], ["AUTO", True, True])
+        self.assertEqual(self.source(66, "source"), (52, 0))
         self.assertEqual(self.source(52, "samples"), (62, 0))
         self.assertEqual(self.source(15, "video"), (1, 0))
         self.assertEqual(self.nodes[6]["properties"]["h3_prompt_ide_mode"], "i2va")
@@ -60,7 +61,9 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.nodes[37]["type"], "FoxHunterMotionContext")
         self.assertEqual(self.source(37, "source"), (15, 0))
         self.assertEqual(self.source(37, "latent"), (36, 1))
-        self.assertEqual(self.source(37, "positive"), (36, 0))
+        self.assertEqual(self.source(37, "positive"), (64, 0))
+        self.assertEqual(self.source(64, "positive"), (36, 0))
+        self.assertEqual(self.nodes[64]["widgets_values"], ["Picture 2"])
         self.assertEqual(self.source(38, "conditioning"), (37, 0))
         self.assertEqual(self.source(41, "guider"), (38, 0))
         self.assertEqual(self.source(41, "latent_image"), (37, 1))
@@ -85,12 +88,14 @@ class FoxHunterExtendTests(unittest.TestCase):
             (56,"width",54,0), (56,"height",54,1), (57,"positive",36,0), (57,"latent",56,0),
             (57,"source",15,0), (57,"audio",15,2), (58,"conditioning",57,0), (58,"model",20,0),
             (61,"latent_image",57,1), (61,"guider",58,0), (61,"noise",5,0), (61,"sampler",59,0),
-            (61,"sigmas",60,0), (62,"run_refine",54,2), (62,"baseline",41,0), (62,"refined",61,0),
+            (61,"sigmas",60,0), (62,"run_refine",54,2), (62,"baseline",41,0), (62,"refined",65,0),
+            (65,"legacy",61,0), (65,"baseline",41,0), (65,"positive",64,0), (65,"source",15,0),
+            (65,"width",54,0), (65,"height",54,1), (65,"profile",63,0), (54,"profile",63,0),
             (42,"samples",62,0), (43,"samples",62,0), (52,"samples",62,0),
         ]:
             self.assertEqual(self.source(target, name), (origin, slot), (target, name))
         self.assertEqual(self.nodes[61]["outputs"][0]["links"], [
-            next(i["link"] for i in self.nodes[62]["inputs"] if i["name"] == "refined")])
+            next(i["link"] for i in self.nodes[65]["inputs"] if i["name"] == "legacy")])
 
     def test_actual_overlap_and_audio_timebase(self):
         # Only expressions created by our own Python builder; no imported workflow text.

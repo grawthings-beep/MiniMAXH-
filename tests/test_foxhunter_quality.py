@@ -13,6 +13,26 @@ from foxhunter_compat import NODE_CLASS_MAPPINGS, handoff, refine, extend
 
 
 class GraphTests(unittest.TestCase):
+    def test_linear_quality_controls_and_branch_isolation(self):
+        from foxhunter_compat.linear import double_size
+        panel = NODE_CLASS_MAPPINGS["FoxHunterLinearProfile"]()
+        hq, = panel.settings(True, 1., 2.6, True)
+        legacy, = panel.settings(False, 1., 2.6, True)
+        loop, = panel.settings(True, 1., 2.6, True, loop=True)
+        self.assertFalse(loop.enabled)
+        finish = NODE_CLASS_MAPPINGS["FoxHunterLinearFinish"]()
+        self.assertNotIn("legacy", finish.check_lazy_status(hq))
+        self.assertEqual(finish.check_lazy_status(legacy), ["legacy"])
+        self.assertEqual(finish.check_lazy_status(loop, legacy="complete"), [])
+        self.assertEqual(finish.finish(legacy, "done", None, None, None, None, None), ("done",))
+        self.assertEqual(double_size(672, 960, hq.max_mp), (1344, 1920))
+        plan = extend.FoxHunterExtendPlan().plan
+        src = SimpleNamespace(width=1344, height=1920)
+        guide = SimpleNamespace(shape=(39, 960, 672, 3))
+        self.assertEqual(plan(src, guide, True, 1.6, hq), (1344, 1920, True))
+        self.assertEqual(plan(src, guide, True, 1.6, legacy), (1056, 1504, True))
+        self.assertEqual(plan(src, guide, False, 1.6, hq), (672, 960, False))
+
     def test_source_sized_pass_and_lazy_bypass(self):
         plan = NODE_CLASS_MAPPINGS["FoxHunterExtendPlan"]().plan
         switch = NODE_CLASS_MAPPINGS["FoxHunterExtendSelect"]()
@@ -41,7 +61,7 @@ class GraphTests(unittest.TestCase):
                 self.assertEqual(nodes[b]["inputs"][j]["link"], lid)
                 self.assertEqual(port["type"], typ)
                 self.assertEqual(nodes[b]["inputs"][j]["type"], typ)
-        for target, origin, slot in [(176,125,1), (187,133,1), (180,143,1), (189,135,0), (259,125,0)]:
+        for target, origin, slot in [(176,125,1), (187,133,1), (180,143,1), (189,639,0), (259,125,0)]:
             tap = nodes[links[nodes[target]["inputs"][0]["link"]][1]]
             self.assertIs(NODE_CLASS_MAPPINGS[tap["type"]], handoff.FoxHunterSaveTail)
             self.assertEqual(links[tap["inputs"][0]["link"]][1:3], [origin, slot])

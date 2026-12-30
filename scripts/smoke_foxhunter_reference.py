@@ -10,6 +10,7 @@ def main():
     comfy, plugin = sys.argv[1:] or (root, root / "custom_nodes/ComfyUI-MiniMaxH3Mod")
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes"))
     from foxhunter_compat.perfect_reference import FoxHunterPerfectReference
+    from foxhunter_compat.linear_reference import apply_reference
     sys.path.insert(0, str(comfy))
     sys.argv[1:] = ["--cpu"]
     import comfy.options
@@ -32,6 +33,16 @@ def main():
     native = MiniMaxH3ReferenceToVideo.execute(clip, "test", 64, 128, 90, "max",
                                                vae=vae, ref_images={"ref_image_0": image})
     original, av = native[0], native[1]
+    assert apply_reference(original, 1., 1) is original  # 01 without an original still
+    combined = MiniMaxH3ReferenceToVideo.execute(
+        clip, "test", 64, 128, 90, "max", vae=vae,
+        ref_images={"ref_image_0": image, "ref_image_1": image.flip(0)})[0]
+    auto = apply_reference(combined, 1., 1)
+    blocks = auto[0][1]["minimax_refs"]
+    assert len(blocks) == 3 and blocks[-1]["refmod"]
+    assert len(combined[0][1]["minimax_refs"]) == 2
+    assert apply_reference(auto, 1., 0) is auto
+    print("[foxhunter] 00/01 auto RefMod: guide and optional still remain distinct")
     node = FoxHunterPerfectReference()
     assert node.apply(original, False, 1.0)[0] is original
     full, = node.apply(original, True, 1.0)

@@ -167,7 +167,7 @@ def can_copy(src, new):
             and Fraction(v["r_frame_rate"]) == Fraction(v["avg_frame_rate"]) == FPS)
 
 
-def join(src, images, pcm, sample_rate, target, seam_mode="OFF"):
+def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None):
     """Write an atomic MP4. images and stereo pcm include the guide at t=0."""
     if stamp(src.path) != src.stamp:
         raise RuntimeError("元動画が変更されました。選び直して実行してください。")
@@ -228,6 +228,8 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF"):
                 or any(abs(float(s["duration"]) - total / FPS) > 1/FPS for s in (video, audio))):
             raise RuntimeError("連結後の映像と音声の尺を確認できませんでした。")
         os.replace(result, target)
+    if audit is not None:
+        audit["cut"] = cut_index
     print(f"[FoxHunter] {src.frames} + {added} frames; overlap={src.overlap}; "
           f"source video={'copy' if copy else 'normalized'}")
     return copy
@@ -287,10 +289,12 @@ class FoxHunterExtendPlan:
             "enabled": ("BOOLEAN", {"default": True}),
             "max_mp": ("FLOAT", {"default": 1.6, "min": 0.1, "max": 4.0, "step": 0.05,
                                  "tooltip": "2段目の目標MP上限。出力MP4は元動画と同じ寸法。"}),
-        }}
+        }, "optional": {"profile": ("FOX_LINEAR",)}}
 
-    def plan(self, source, guide, enabled, max_mp):
+    def plan(self, source, guide, enabled, max_mp, profile=None):
         h, w = guide.shape[1:3]
+        if profile is not None and profile.enabled:
+            max_mp = profile.max_mp
         # Match the source, never multiply the previous extension's resolution.
         scale = min(1., (max_mp * 1e6 / (source.width * source.height)) ** .5)
         width, height = (max(32, round(d * scale / 32) * 32) for d in (source.width, source.height))
@@ -331,16 +335,18 @@ class FoxHunterExtendSelect:
 class FoxHunterAppendVideo:
     CATEGORY = "FoxHunter/extend"
     FUNCTION = "save"
-    RETURN_TYPES = ()
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("report",)
     OUTPUT_NODE = True
 
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"source": ("FOX_SOURCE",), "images": ("IMAGE",), "audio": ("AUDIO",)},
                 "optional": {"seam_mode": (["OFF", "AUTO", "STRONG"], {"default": "OFF"}),
-                             "samples": ("LATENT",), "save_handoff": ("BOOLEAN", {"default": True})}}
+                             "samples": ("LATENT",), "save_handoff": ("BOOLEAN", {"default": True}),
+                             "check_join": ("BOOLEAN", {"default": False})}}
 
-    def save(self, source, images, audio, seam_mode="OFF", samples=None, save_handoff=True):
+    def save(self, source, images, audio, seam_mode="OFF", samples=None, save_handoff=True, check_join=False):
         import folder_paths
         directory, name, counter, subfolder, _ = folder_paths.get_save_image_path(
             "FoxHunter/Extend", folder_paths.get_output_directory(), source.width, source.height)
@@ -348,8 +354,16 @@ class FoxHunterAppendVideo:
         pcm = audio["waveform"][0].detach().float().cpu().numpy().T
         if pcm.shape[1] == 1:
             pcm = np.repeat(pcm, 2, axis=1)
-        join(source, images, pcm, audio["sample_rate"], Path(directory) / filename, seam_mode)
+        target = Path(directory) / filename
+        audit = {}
+        join(source, images, pcm, audio["sample_rate"], target, seam_mode, audit=audit)
         if samples is not None and save_handoff:
             tails.save_tail(samples, Path(filename).stem)
-        return {"ui": {"images": [{"filename": filename, "subfolder": subfolder, "type": "output"}],
-                       "animated": (True,)}, "result": ()}
+        movies = [{"filename": filename, "subfolder": subfolder, "type": "output"}]
+        report = "01 継ぎ目検査 OFF"
+        if check_join:
+            from .join_quality import inspect_join
+            report, preview = inspect_join(target, source, audit["cut"])
+            if preview:
+                movies.append(preview)
+        return {"ui": {"images": movies, "animated": (True,)}, "result": (report,)}

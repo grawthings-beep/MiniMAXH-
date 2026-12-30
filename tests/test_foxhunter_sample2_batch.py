@@ -37,6 +37,30 @@ def exported_fixture():
 
 
 class BatchTests(unittest.TestCase):
+    def test_hq_rebuilds_the_ref_and_routes_only_sample_2_in_both_modes(self):
+        template = exported_fixture()
+        template["637"]["inputs"].update(enabled=True, loop=["630", 0])
+        template["638"]["inputs"]["positive"] = ["471", 0]
+        template["639"]["inputs"].update(model=["554", 0], noise=["640", 0],
+                                        baseline=["600", 0], positive=["471", 0])
+        for mode in ("i2va", "ref2va"):
+            graph = build_prompt(template, "new.png", "shot", "out", mode=mode)
+            self.assertFalse(graph["637"]["inputs"]["loop"])
+            self.assertEqual(graph["638"]["inputs"]["positive"], ["5", 0])
+            self.assertEqual(graph["639"]["inputs"]["baseline"], ["133:129", 1])
+            self.assertEqual(graph["639"]["inputs"]["positive"], ["638", 0])
+            self.assertEqual(graph["639"]["inputs"]["legacy"], ["135:26", 0])
+            self.assertEqual(graph["900002"]["class_type"], "FoxHunterLinearDecode")
+            self.assertEqual(graph["900003"]["inputs"]["samples"], ["639", 0])
+            self.assertEqual(graph["133:130"]["inputs"]["conditioning"],
+                             ["900006" if mode == "i2va" else "638", 0])
+            if mode == "i2va":
+                self.assertEqual(graph["900006"]["inputs"]["positive"], ["638", 0])
+            self.assertFalse({"417", "471", "600"} & graph.keys())
+        self.assertNotIn("639", build_prompt(template, "new.png", "loop", "out", mode="loop"))
+        template["637"]["inputs"]["enabled"] = False
+        self.assertNotIn("639", build_prompt(template, "new.png", "old", "out", mode="i2va"))
+
     def test_only_sample2_to_upscaled_av_and_file(self):
         template = exported_fixture()
         graph = build_prompt(template, "pics/two.png", "row two", "out/two")

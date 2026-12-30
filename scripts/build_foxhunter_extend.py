@@ -75,24 +75,30 @@ def build(model=DEFAULT_MODEL):
 
     column("01   /   前の動画（長尺対応）", 540, "#287962")
     add(1, "LoadVideo", "① 前の MP4  ·  20秒以上もここに入れる", 800, [], ["VIDEO"])
-    add(15, "FoxHunterVideoTail", "② 動きの引継ぎ  /  解像度上限（MP）", 248, [22, 0.6, "MASK_39", "MP4"],
+    add(63, "FoxHunterLinearProfile", "HQ  /  自動RefMod・仕上げ上限・分割3D", 184,
+        [True, 1., 2.6, True], ["profile:FOX_LINEAR"])
+    add(15, "FoxHunterVideoTail", "② 動きの引継ぎ  /  解像度上限（MP）", 248, [22, 0.65, "MASK_39", "MP4"],
         ["source:FOX_SOURCE", "guide:IMAGE", "guide_audio:AUDIO", "overlap:INT"], ["video:VIDEO"])
     wire(1, 15, "video")
-    add(54, "FoxHunterExtendPlan", "③ 続きのAIアップスケール  ·  ON / OFF", 176, [True, 1.6],
-        ["width:INT", "height:INT", "run_refine:BOOLEAN"], ["source:FOX_SOURCE", "guide:IMAGE"])
+    add(54, "FoxHunterExtendPlan", "③ AI拡大 ON / OFF  ·  このmax_mpはLegacy専用", 195, [True, 1.6],
+        ["width:INT", "height:INT", "run_refine:BOOLEAN"], ["source:FOX_SOURCE", "guide:IMAGE", "profile:FOX_LINEAR"])
+    wire(63, 54, "profile")
     wire(15, 54, "source")
     wire((15, 1), 54, "guide")
-    add(55, "FoxHunterUpscaleChoice", "00と同じLBH  ·  シャープさは2Dのみ", 118,
+    add(55, "FoxHunterUpscaleChoice", "Legacy専用  ·  シャープさは2Dのみ", 118,
         ["LBH 2D", 1], ["FOX_UPSCALE"])
-    add(2, "MarkdownNote", "長尺の使い方", 342, [
+    add(2, "MarkdownNote", "長尺の使い方", 450, [
         "### 動画は左上の Load Video だけに入れます。\n"
+        "HQ：上のmax_mpまで分割3D＋2step・音声固定。元絵を④に入れると自動RefMod。"
+        "Legacy：③のmax_mpと07の従来設定。LoRAは⑤で調整。\n\n"
         "MASK_39＝末尾39枚固定。handoff は MP4 または同じ動画の保存データ。\n"
         "GUIDE＝従来方式（MP4）。frames は GUIDE のみ有効（1 / 5 / 22 / 39 / 56）。\n"
         "megapixels＝1段目、max_mp＝2段目の目安。完成動画は元の縦横サイズ・24 fps。\n\n"
         "③ ON：元動画のサイズまで続きだけを拡大。1段目が同じサイズなら自動省略。\n"
         "OFF：従来の1パス。OOMならmax_mpか追加秒数を下げます。\n\n"
         "重複分は自動除去、音は20msクロスフェード。次回は完成MP4を左上に入れ直します。\n"
-        "右端 08 の seam_mode で継ぎ目補正を切り替えます（既定 AUTO）。"])
+        "右端 08 の seam_mode で継ぎ目補正を切り替えます（既定 AUTO）。"
+        "check_join ONなら完成版と短い接続プレビューを表示します。"])
     column("02   /   任意の元絵と尺", 620, "#287962")
     add(3, "MiniMaxH3MediaLoader", "④ キャラ元絵だけ  ·  動画は入れない", 570,
         ["[]", None, None, ""], ["references:H3_REFS"])
@@ -133,7 +139,7 @@ def build(model=DEFAULT_MODEL):
 
     column("05   /   FoxHunter  ·  モデル", 482, "#405876")
     add(18, "UNETLoader", preset.title, 110, [preset.filename, "default"], ["MODEL"])
-    add(19, "LoraLoaderModelOnly", "Mystic V5  ·  強度 0 で OFF", 120, [MYSTIC, 0.5],
+    add(19, "LoraLoaderModelOnly", "⑤ Mystic V5  ·  0でOFF / 以前は0.5", 120, [MYSTIC, 0.0],
         ["MODEL"], ["model:MODEL"])
     wire(18, 19, "model")
     add(20, "MiniMaxH3SigmaShift", "Shift  ·  映像 / 音声", 120, [12, preset.audio_shift], ["MODEL"], ["model:MODEL"])
@@ -151,11 +157,15 @@ def build(model=DEFAULT_MODEL):
                          (10, "ref_images.ref_image_1"), (6, "prompt"), (11, "width"),
                          ((11, 1), "height"), ((26, 1), "length")]:
         wire(source, 36, name)
+    add(64, "FoxHunterLinearReference", "HQ  ·  ④の元絵のみ自動RefMod", 120, ["Picture 2"],
+        ["CONDITIONING"], ["positive:CONDITIONING", "profile:FOX_LINEAR"])
+    wire(36, 64, "positive")
+    wire(63, 64, "profile")
     add(37, "FoxHunterMotionContext", "末尾を生成中に固定  /  従来ガイド", 222, [],
         ["positive:CONDITIONING", "LATENT"], ["positive:CONDITIONING", "latent:LATENT", "vae:VAE",
                                     "audio_vae:VAE", "image:IMAGE", "source:FOX_SOURCE", "audio:AUDIO"])
     wire(15, 37, "source")
-    for source, name in [(36, "positive"), ((36, 1), "latent"), (22, "vae"),
+    for source, name in [(64, "positive"), ((36, 1), "latent"), (22, "vae"),
                          (23, "audio_vae"), ((15, 1), "image"), ((15, 2), "audio")]:
         wire(source, 37, name)
     add(38, "BasicGuider", "Guidance", 100, [], ["GUIDER"], ["model:MODEL", "conditioning:CONDITIONING"])
@@ -169,7 +179,7 @@ def build(model=DEFAULT_MODEL):
     for source, name in [(5, "noise"), (38, "guider"), (39, "sampler"), (40, "sigmas"), ((37, 1), "latent_image")]:
         wire(source, 41, name)
 
-    column("07   /   続きのみ  ·  AI拡大", 474, "#72522c")
+    column("07   /   Legacy専用  ·  従来のAI拡大", 474, "#72522c")
     add(56, "FoxHunterUpscale", "LBH  ·  元動画サイズに合わせる", 162, [1280, 960],
         ["LATENT"], ["model:FOX_UPSCALE", "samples:LATENT", "@width:INT", "@height:INT"])
     for source, name in [(55, "model"), (41, "samples"), (54, "width"), ((54, 1), "height")]:
@@ -193,12 +203,21 @@ def build(model=DEFAULT_MODEL):
         ["noise:NOISE", "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS", "latent_image:LATENT"])
     for source, name in [(5, "noise"), (58, "guider"), (59, "sampler"), (60, "sigmas"), ((57, 1), "latent_image")]:
         wire(source, 61, name)
+    column("07b   /   HQ  ·  続きの仕上げ", 474, "#287962")
+    add(65, "FoxHunterLinearFinish", "HQ  ·  分割3D / 2step σ0.25 / 音声維持", 265, [],
+        ["LATENT"], ["profile:FOX_LINEAR", "legacy:LATENT", "baseline:LATENT", "model:MODEL",
+                     "positive:CONDITIONING", "vae:VAE", "noise:NOISE", "source:FOX_SOURCE",
+                     "width:INT", "height:INT"])
+    for src, name in [(63, "profile"), (61, "legacy"), (41, "baseline"), (20, "model"),
+                      (64, "positive"), (22, "vae"), (5, "noise"), (15, "source"),
+                      (54, "width"), ((54, 1), "height")]:
+        wire(src, 65, name)
     add(62, "FoxHunterExtendSelect", "③ OFF・拡大不要時は2段目をスキップ", 132, [],
         ["LATENT"], ["run_refine:BOOLEAN", "baseline:LATENT", "refined:LATENT"])
     wire((54, 2), 62, "run_refine")
     wire(41, 62, "baseline")
-    wire(61, 62, "refined")
-    for key, kind, typ, vae in [(42, "VAEDecode", "IMAGE", 22), (43, "VAEDecodeAudio", "AUDIO", 23)]:
+    wire(65, 62, "refined")
+    for key, kind, typ, vae in [(42, "FoxHunterLinearDecode", "IMAGE", 22), (43, "VAEDecodeAudio", "AUDIO", 23)]:
         add(key, kind, typ + " Decode", 91, [], [typ], ["samples:LATENT", "vae:VAE"])
         wire(62, key, "samples")
         wire(vae, key, "vae")
@@ -209,13 +228,15 @@ def build(model=DEFAULT_MODEL):
         "**STRONG**：大きく跳ねる場合は境界の1枚の補間も試す。\n\n"
         "**OFF**：従来どおり元動画を最後まで使用。補正なし。\n\n"
         "映像の一致度が低い場合は補正を見送ります。尺はどのモードでも同じ。"])
-    add(52, "FoxHunterAppendVideo", "継ぎ目補正  ·  全編 ＋ 続き  ·  MP4  ·  24 fps", 960, ["AUTO", True],
+    add(52, "FoxHunterAppendVideo", "完成MP4 ＋ 継ぎ目プレビュー  ·  24 fps", 960, ["AUTO", True, True], ["report:STRING"],
         inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO", "samples:LATENT"])
     wire(62, 52, "samples")
     wire(15, 52, "source")
     wire(42, 52, "images")
     wire(43, 52, "audio")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=4, version=0.4,
+    add(66, "PreviewAny", "接続検査  ·  映像の切替と新しい動き・音", 340, [], ["STRING"], ["source:STRING"])
+    wire(52, 66, "source")
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=5, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

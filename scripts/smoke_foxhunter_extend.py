@@ -43,7 +43,8 @@ try:
         "4": {"class_type": "FoxHunterAppendVideo",
               "inputs": {"source": ["2", 0], "images": ["3", 1], "audio": ["3", 2],
                          "samples": ["18", 0], "save_handoff": False,
-                         "seam_mode": "STRONG"}},
+                         "seam_mode": "STRONG", "check_join": True}},
+        "19": {"class_type": "PreviewAny", "inputs": {"source": ["4", 0]}},
         "8": {"class_type": "FoxHunterVideoTail",
               "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.6,
                          "method": "MASK_39", "handoff": "MP4"}},
@@ -80,6 +81,9 @@ try:
     if not record or not record["status"]["completed"]:
         raise RuntimeError(f"ComfyUI long video smoke failed: {record}")
     saved = record["outputs"]["4"]["images"][0]
+    preview = record["outputs"]["4"]["images"][1]
+    assert preview["type"] == "temp" and preview["filename"].endswith(".mp4")
+    assert "音声段差" in record["outputs"]["19"]["text"][0]
     path = ROOT / "output" / "FoxHunter" / Path(saved["filename"]).name
     assert path.name.startswith("Extend_") and path.suffix == ".mp4"
     count = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",

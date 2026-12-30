@@ -107,7 +107,7 @@ class FoxHunterTests(unittest.TestCase):
             nodes = {n["id"]: n for n in workflow["nodes"]}
             rows = nodes[554]["widgets_values"][0]["loras"]
             self.assertEqual(["loras/" + r["name"] for r in rows[1:]], [f["path"] for f in extras])
-            self.assertEqual([r["on"] for r in rows], [True, False, False, False])
+            self.assertEqual([r["on"] for r in rows], [False, False, False, False])
             self.assertEqual([r["sm"] for r in rows], [0.5, -1.0, 0.6, 0.6])
             self.assertTrue(all(r["sm"] == r["sc"] for r in rows))
             self.assertEqual(len({r["id"] for r in rows}), 4)

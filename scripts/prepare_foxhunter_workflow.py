@@ -95,7 +95,7 @@ def import_workflow(source: Path) -> dict:
         "model_profile": "eros-beta5-w4a8-mystic-v5",
         "gpu_generation_verified": False,
     }
-    return add_loop(upgrade_quality(workflow))
+    return add_quality_mode(add_loop(upgrade_quality(workflow)))
 
 
 def upgrade_quality(workflow):
@@ -234,6 +234,92 @@ def add_loop(workflow):
         # can leave an extra AAC packet at the end of a loop.
         connect(mux, "trim_to_audio", 630)
         nodes[mux]["inputs"][-1]["widget"] = {"name": "trim_to_audio"}
+    return workflow
+
+
+def add_quality_mode(workflow):
+    """Add a lazy HQ alternative inside 00's existing Final Upscale Pass."""
+    nodes = {n["id"]: n for n in workflow["nodes"]}
+    links = {e[0]: e for e in workflow["links"]}
+    if max(nodes) != 636:
+        raise ValueError("Expected the 00 loop/handoff template")
+
+    def add(key, kind, title, pos, size, out, values, *, collapsed=False, mode=0):
+        node = dict(id=key, type=kind, title=title, pos=pos, size=size,
+                    order=len(workflow["nodes"]), flags={"collapsed": collapsed}, mode=mode,
+                    properties={"Node name for S&R": kind}, inputs=[],
+                    outputs=[dict(name=out, type=out, links=[])], widgets_values=values)
+        workflow["nodes"].append(node)
+        nodes[key] = node
+        workflow["last_node_id"] = key
+        return node
+
+    def connect(key, name, src, slot=0, widget=False):
+        output = nodes[src]["outputs"][slot]
+        ports = nodes[key]["inputs"]
+        port = next((p for p in ports if p["name"] == name), None)
+        if port is None:
+            port = dict(name=name, type=output["type"], link=None)
+            ports.append(port)
+        assert port["link"] is None and port["type"] == output["type"]
+        workflow["last_link_id"] += 1
+        lid = workflow["last_link_id"]
+        port["link"] = lid
+        if widget:
+            port["widget"] = {"name": name}
+        output["links"].append(lid)
+        workflow["links"].append([lid, src, slot, key, ports.index(port), output["type"]])
+
+    def replace_input(key, name, src):
+        port = next(p for p in nodes[key]["inputs"] if p["name"] == name)
+        lid = port["link"]
+        edge = links[lid]
+        nodes[edge[1]]["outputs"][edge[2]]["links"].remove(lid)
+        edge[1:3] = [src, 0]
+        nodes[src]["outputs"][0]["links"].append(lid)
+
+    panel = add(637, "FoxHunterLinearProfile", "HQ / 自動RefMod ＋ 分割3D · 2step",
+                [2040, 6468], [372, 142], "FOX_LINEAR", [True, 1., 2.6, True])
+    panel.update(color="#16433b", bgcolor="#18332f")
+    connect(637, "loop", 630)
+    add(638, "FoxHunterLinearReference", "HQ · 自動RefMod", [3650, 6428],
+        [294, 126], "CONDITIONING", ["Picture 1"], collapsed=True)
+    connect(638, "positive", 459)
+    connect(638, "profile", 637)
+    replace_input(272, "positive", 638)
+    # Keep the original, isolated LOOP guides. Normal stage 1 reaches #638
+    # through #272 / #279 even when the two manual guides are bypassed.
+    nodes[576]["pos"] = [7380, 4940]
+    nodes[576]["mode"] = 0
+    label = json.loads(nodes[576]["widgets_values"][0])
+    label["text"] = ("HQ: LBH 3D ×2 / 2 steps σ0.25 / Preview audio\n"
+                     "Legacy: use settings below (2D / 4 steps σ0.35)\n"
+                     "HQ switch: below Video Settings (1st Pass)")
+    encoded = json.dumps(label, separators=(",", ":"))
+    nodes[576].update(widgets_values=[encoded], widgets_values_named={"label_json": encoded})
+    add(639, "FoxHunterLinearFinish", "HQ / Legacy", [6864, 6880], [420, 280],
+        "LATENT", [], collapsed=True, mode=nodes[135]["mode"])
+    add(640, "RandomNoise", "HQ · Upscale seed", [7404, 5150],
+        [294, 96], "NOISE", [444, "fixed"], collapsed=True)
+    connect(640, "noise_seed", 103, widget=True)
+    for name, src in (("profile", 637), ("legacy", 135), ("baseline", 600),
+                      ("model", 553), ("positive", 638), ("vae", 171), ("noise", 640)):
+        connect(639, name, src)
+    replace_input(621, "samples", 639)
+    replace_input(612, "on_true", 639)
+    nodes[612]["inputs"][0]["type"] = "LATENT"  # specialize easy ifElse's wildcard
+    nodes[189].update(type="FoxHunterLinearDecode", properties={"Node name for S&R": "FoxHunterLinearDecode"})
+    connect(189, "vae", 171)
+    # Match the reference run; retain the user's LoRA picker and weights.
+    loader = nodes[554]
+    state = loader["widgets_values"][0]
+    state["loras"][0]["on"] = False
+    loader["widgets_values_named"]["loras_ui"] = state
+    loader["properties"]["loraLoaderState"] = json.dumps(state, separators=(",", ":"))
+    nodes[597]["properties"]["slidersState"]["sliders"][3].update(step=.05, value=.65)
+    nodes[22]["widgets_values"][3] = .65
+    nodes[22]["widgets_values_named"]["megapixels"] = .65
+    workflow["revision"] += 1
     return workflow
 
 

@@ -22,6 +22,7 @@ REQUIRED_CUSTOM_TYPES = {
     "ModelPreviewOverrideKJ", "FoxHunterUpscaleChoice", "FoxHunterUpscale",
     "FoxHunterRefineSigmas", "FoxHunterSaveTail",
     "FoxHunterLoopToggle", "FoxHunterLoopGuide", "FoxHunterLoopFinish",
+    "FoxHunterLinearProfile", "FoxHunterLinearReference", "FoxHunterLinearFinish", "FoxHunterLinearDecode",
 }
 
 
@@ -30,12 +31,20 @@ def validate(workflow: dict, manifest: dict) -> None:
     preset = CHECKPOINTS[key]
     root = {n["id"]: n for n in workflow["nodes"]}
     definitions = {g["id"]: g for g in workflow["definitions"]["subgraphs"]}
-    assert len(root) == 180 and len(definitions) == 6
-    assert len(workflow["links"]) == 290
+    assert len(root) == 184 and len(definitions) == 6
+    assert len(workflow["links"]) == 302
     assert all(link[1] in root and link[3] in root for link in workflow["links"])
     assert len({link[0] for link in workflow["links"]}) == len(workflow["links"])
     assert root[630]["widgets_values"] == [False]
     edges = {e[0]: e for e in workflow["links"]}
+    assert root[637]["widgets_values"] == [True, 1., 2.6, True]
+    assert root[638]["widgets_values"] == ["Picture 1"]
+    assert root[189]["type"] == "FoxHunterLinearDecode"
+    for key, name, origin in [(637, "loop", 630), (638, "positive", 459), (272, "positive", 638),
+                              (639, "positive", 638), (639, "legacy", 135), (639, "baseline", 600),
+                              (621, "samples", 639), (612, "on_true", 639), (189, "samples", 621)]:
+        lid = next(p["link"] for p in root[key]["inputs"] if p["name"] == name)
+        assert edges[lid][1:3] == [origin, 0] and lid in root[origin]["outputs"][0]["links"]
     for key, latent in ((631, 254), (632, 604)):
         assert root[key]["type"] == "FoxHunterLoopGuide"
         ports = {port["name"]: edges[port["link"]][1:3] for port in root[key]["inputs"]}
@@ -56,7 +65,7 @@ def validate(workflow: dict, manifest: dict) -> None:
     assert root[135]["widgets_values"][1:] == ["euler", 4, 0.35]
     assert root[403]["mode"] == 4
     assert root[554]["widgets_values"][0]["loras"][0]["name"] == MYSTIC
-    assert root[554]["widgets_values"][0]["loras"][0]["on"] is True
+    assert root[554]["widgets_values"][0]["loras"][0]["on"] is False
     assert root[554]["widgets_values"][0]["loras"][0]["sm"] == 0.5
     assert root[554]["widgets_values"][0]["loras"][0]["sc"] == 0.5
     assert root[554]["widgets_values_named"]["loras_ui"] == root[554]["widgets_values"][0]

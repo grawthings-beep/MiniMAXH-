@@ -1,8 +1,8 @@
 {
   "id": "366cd2a2-d9b7-4510-88ea-6fba134b0e3e",
-  "revision": 0,
-  "last_node_id": 636,
-  "last_link_id": 82441,
+  "revision": 1,
+  "last_node_id": 640,
+  "last_link_id": 82453,
   "nodes": [
     {
       "id": 180,
@@ -1308,7 +1308,7 @@
     },
     {
       "id": 189,
-      "type": "VAEDecode",
+      "type": "FoxHunterLinearDecode",
       "pos": [
         6864,
         7020
@@ -1331,7 +1331,7 @@
         {
           "name": "vae",
           "type": "VAE",
-          "link": null
+          "link": 82453
         }
       ],
       "outputs": [
@@ -1346,14 +1346,7 @@
       ],
       "title": "Final Decode",
       "properties": {
-        "cnr_id": "comfy-core",
-        "ver": "0.33.0",
-        "Node name for S&R": "VAEDecode",
-        "ue_properties": {
-          "widget_ue_connectable": {},
-          "input_ue_unconnectable": {},
-          "version": "7.8"
-        }
+        "Node name for S&R": "FoxHunterLinearDecode"
       }
     },
     {
@@ -4767,8 +4760,7 @@
           "name": "output",
           "type": "LATENT",
           "links": [
-            82409,
-            81302
+            82447
           ]
         }
       ],
@@ -4817,7 +4809,8 @@
           "name": "seed",
           "type": "INT",
           "links": [
-            48963
+            48963,
+            82445
           ]
         }
       ],
@@ -5570,9 +5563,9 @@
           "name": "conditioning",
           "type": "CONDITIONING",
           "links": [
-            43897,
             82411,
-            82416
+            82416,
+            82443
           ]
         },
         {
@@ -5887,7 +5880,9 @@
             1486,
             1541,
             82413,
-            82418
+            82418,
+            82451,
+            82453
           ]
         },
         {
@@ -6086,7 +6081,7 @@
         "euler",
         "simple",
         8,
-        0.20000000000000004,
+        0.65,
         "16:9 (Widescreen)",
         5
       ],
@@ -6094,7 +6089,7 @@
         "sampler_name": "er_sde",
         "scheduler": "beta",
         "value_1": 8,
-        "megapixels": 0.20000000000000004,
+        "megapixels": 0.65,
         "aspect_ratio": "16:9 (Widescreen)",
         "value_2": 14
       },
@@ -9024,7 +9019,8 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            60353
+            60353,
+            82449
           ]
         },
         {
@@ -9138,7 +9134,7 @@
           "input_ue_unconnectable": {},
           "version": "7.8"
         },
-        "loraLoaderState": "{\"version\":1,\"loras\":[{\"id\":\"l41092a8e\",\"name\":\"MINIMAX/MysticXXX_MMH3-V5-ref2va.safetensors\",\"on\":true,\"sm\":0.5,\"sc\":0.5,\"triggers\":[],\"custom\":[],\"at\":true}],\"sep\":\", \",\"step\":0.05,\"defStrength\":1,\"linkStrength\":true,\"civitai\":true,\"thumbs\":true,\"hideExt\":true,\"accent\":null,\"cacheMode\":\"last\"}"
+        "loraLoaderState": "{\"version\":1,\"loras\":[{\"id\":\"l41092a8e\",\"name\":\"MINIMAX/MysticXXX_MMH3-V5-ref2va.safetensors\",\"on\":false,\"sm\":0.5,\"sc\":0.5,\"triggers\":[],\"custom\":[],\"at\":true}],\"sep\":\", \",\"step\":0.05,\"defStrength\":1,\"linkStrength\":true,\"civitai\":true,\"thumbs\":true,\"hideExt\":true,\"accent\":null,\"cacheMode\":\"last\"}"
       },
       "widgets_values": [
         {
@@ -9147,7 +9143,7 @@
             {
               "id": "l41092a8e",
               "name": "MINIMAX/MysticXXX_MMH3-V5-ref2va.safetensors",
-              "on": true,
+              "on": false,
               "sm": 0.5,
               "sc": 0.5,
               "triggers": [],
@@ -9173,7 +9169,7 @@
             {
               "id": "l41092a8e",
               "name": "MINIMAX/MysticXXX_MMH3-V5-ref2va.safetensors",
-              "on": true,
+              "on": false,
               "sm": 0.5,
               "sc": 0.5,
               "triggers": [],
@@ -9777,8 +9773,8 @@
       "id": 576,
       "type": "PixaromaLabel",
       "pos": [
-        6864,
-        6840
+        7380,
+        4940
       ],
       "size": [
         420,
@@ -9788,7 +9784,7 @@
         "no_title": true
       },
       "order": 47,
-      "mode": 4,
+      "mode": 0,
       "inputs": [],
       "outputs": [],
       "properties": {
@@ -9802,10 +9798,10 @@
         }
       },
       "widgets_values": [
-        "{\"text\":\"Stage 2: Euler / 4 steps / sigma 0.35\\n2D sharpness 1 = faithful, 6 = sharp\\nNoise? Lower sigma to 0.25.\\n3D ignores sharpness.\",\"fontSize\":18,\"fontFamily\":\"Arial\",\"fontColor\":\"#ffffff\",\"textAlign\":\"left\",\"backgroundColor\":\"#333333\",\"padding\":10,\"borderRadius\":6,\"opacity\":1,\"fontWeight\":\"normal\",\"lineHeight\":1}"
+        "{\"text\":\"HQ: LBH 3D \\u00d72 / 2 steps \\u03c30.25 / Preview audio\\nLegacy: use settings below (2D / 4 steps \\u03c30.35)\\nHQ switch: below Video Settings (1st Pass)\",\"fontSize\":18,\"fontFamily\":\"Arial\",\"fontColor\":\"#ffffff\",\"textAlign\":\"left\",\"backgroundColor\":\"#333333\",\"padding\":10,\"borderRadius\":6,\"opacity\":1,\"fontWeight\":\"normal\",\"lineHeight\":1}"
       ],
       "widgets_values_named": {
-        "label_json": "{\"text\":\"Stage 2: Euler / 4 steps / sigma 0.35\\n2D sharpness 1 = faithful, 6 = sharp\\nNoise? Lower sigma to 0.25.\\n3D ignores sharpness.\",\"fontSize\":18,\"fontFamily\":\"Arial\",\"fontColor\":\"#ffffff\",\"textAlign\":\"left\",\"backgroundColor\":\"#333333\",\"padding\":10,\"borderRadius\":6,\"opacity\":1,\"fontWeight\":\"normal\",\"lineHeight\":1}"
+        "label_json": "{\"text\":\"HQ: LBH 3D \\u00d72 / 2 steps \\u03c30.25 / Preview audio\\nLegacy: use settings below (2D / 4 steps \\u03c30.35)\\nHQ switch: below Video Settings (1st Pass)\",\"fontSize\":18,\"fontFamily\":\"Arial\",\"fontColor\":\"#ffffff\",\"textAlign\":\"left\",\"backgroundColor\":\"#333333\",\"padding\":10,\"borderRadius\":6,\"opacity\":1,\"fontWeight\":\"normal\",\"lineHeight\":1}"
       },
       "color": "rgba(0,0,0,0)",
       "bgcolor": "rgba(0,0,0,0)"
@@ -10414,8 +10410,8 @@
               "type": "float",
               "min": 0.3,
               "max": 2,
-              "step": 0.1,
-              "value": 0.5,
+              "step": 0.05,
+              "value": 0.65,
               "autoName": false
             },
             {
@@ -10567,7 +10563,8 @@
           "type": "LATENT",
           "links": [
             80912,
-            81303
+            81303,
+            82448
           ]
         }
       ],
@@ -11049,7 +11046,7 @@
       "inputs": [
         {
           "name": "on_true",
-          "type": "*",
+          "type": "LATENT",
           "link": 81302
         },
         {
@@ -11530,7 +11527,8 @@
             82434,
             82436,
             82439,
-            82441
+            82441,
+            82442
           ]
         }
       ],
@@ -11905,6 +11903,211 @@
         }
       ],
       "widgets_values": []
+    },
+    {
+      "id": 637,
+      "type": "FoxHunterLinearProfile",
+      "title": "HQ / 自動RefMod ＋ 分割3D · 2step",
+      "pos": [
+        2040,
+        6468
+      ],
+      "size": [
+        372,
+        142
+      ],
+      "order": 180,
+      "flags": {
+        "collapsed": false
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLinearProfile"
+      },
+      "inputs": [
+        {
+          "name": "loop",
+          "type": "BOOLEAN",
+          "link": 82442
+        }
+      ],
+      "outputs": [
+        {
+          "name": "FOX_LINEAR",
+          "type": "FOX_LINEAR",
+          "links": [
+            82444,
+            82446
+          ]
+        }
+      ],
+      "widgets_values": [
+        true,
+        1.0,
+        2.6,
+        true
+      ],
+      "color": "#16433b",
+      "bgcolor": "#18332f"
+    },
+    {
+      "id": 638,
+      "type": "FoxHunterLinearReference",
+      "title": "HQ · 自動RefMod",
+      "pos": [
+        3650,
+        6428
+      ],
+      "size": [
+        294,
+        126
+      ],
+      "order": 181,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterLinearReference"
+      },
+      "inputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 82443
+        },
+        {
+          "name": "profile",
+          "type": "FOX_LINEAR",
+          "link": 82444
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            43897,
+            82450
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Picture 1"
+      ]
+    },
+    {
+      "id": 639,
+      "type": "FoxHunterLinearFinish",
+      "title": "HQ / Legacy",
+      "pos": [
+        6864,
+        6880
+      ],
+      "size": [
+        420,
+        280
+      ],
+      "order": 182,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 4,
+      "properties": {
+        "Node name for S&R": "FoxHunterLinearFinish"
+      },
+      "inputs": [
+        {
+          "name": "profile",
+          "type": "FOX_LINEAR",
+          "link": 82446
+        },
+        {
+          "name": "legacy",
+          "type": "LATENT",
+          "link": 82447
+        },
+        {
+          "name": "baseline",
+          "type": "LATENT",
+          "link": 82448
+        },
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 82449
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 82450
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 82451
+        },
+        {
+          "name": "noise",
+          "type": "NOISE",
+          "link": 82452
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            82409,
+            81302
+          ]
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 640,
+      "type": "RandomNoise",
+      "title": "HQ · Upscale seed",
+      "pos": [
+        7404,
+        5150
+      ],
+      "size": [
+        294,
+        96
+      ],
+      "order": 183,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "inputs": [
+        {
+          "name": "noise_seed",
+          "type": "INT",
+          "link": 82445,
+          "widget": {
+            "name": "noise_seed"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            82452
+          ]
+        }
+      ],
+      "widgets_values": [
+        444,
+        "fixed"
+      ]
     }
   ],
   "links": [
@@ -12558,7 +12761,7 @@
     ],
     [
       43897,
-      459,
+      638,
       0,
       272,
       0,
@@ -13046,7 +13249,7 @@
     ],
     [
       81302,
-      135,
+      639,
       0,
       612,
       0,
@@ -13966,7 +14169,7 @@
     ],
     [
       82409,
-      135,
+      639,
       0,
       621,
       0,
@@ -14227,6 +14430,102 @@
       144,
       4,
       "BOOLEAN"
+    ],
+    [
+      82442,
+      630,
+      0,
+      637,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      82443,
+      459,
+      0,
+      638,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      82444,
+      637,
+      0,
+      638,
+      1,
+      "FOX_LINEAR"
+    ],
+    [
+      82445,
+      103,
+      0,
+      640,
+      0,
+      "INT"
+    ],
+    [
+      82446,
+      637,
+      0,
+      639,
+      0,
+      "FOX_LINEAR"
+    ],
+    [
+      82447,
+      135,
+      0,
+      639,
+      1,
+      "LATENT"
+    ],
+    [
+      82448,
+      600,
+      0,
+      639,
+      2,
+      "LATENT"
+    ],
+    [
+      82449,
+      553,
+      0,
+      639,
+      3,
+      "MODEL"
+    ],
+    [
+      82450,
+      638,
+      0,
+      639,
+      4,
+      "CONDITIONING"
+    ],
+    [
+      82451,
+      171,
+      0,
+      639,
+      5,
+      "VAE"
+    ],
+    [
+      82452,
+      640,
+      0,
+      639,
+      6,
+      "NOISE"
+    ],
+    [
+      82453,
+      171,
+      0,
+      189,
+      1,
+      "VAE"
     ]
   ],
   "groups": [
