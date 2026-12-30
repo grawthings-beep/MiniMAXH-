@@ -24,7 +24,7 @@ def check_ports(nodes, registered):
             # Comfy V3 autogrow inputs are expanded by the frontend.
             if name == "ref_images.ref_image_0" and "ref_images" in ports:
                 continue
-            if name not in ports or port["type"] not in ports[name][0].split(","):
+            if name not in ports or (ports[name][0] != "*" and port["type"] not in ports[name][0].split(",")):
                 raise ValueError(f"Unexpected input {node['type']}.{name}: {ports.get(name)}")
         if [out["type"] for out in node["outputs"]] != schema["output"]:
             raise ValueError(f"Unexpected outputs {node['type']}: {schema['output']}")

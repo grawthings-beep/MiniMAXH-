@@ -36,10 +36,13 @@ function openBatch() {
     mode.add(new Option("LOOP：各画像を先頭と末尾に指定＋音声ループ", "loop"));
     if (perfect) {
         title.textContent = "04 ループ一括生成";
-        help.textContent = "同名の画像と .txt を選択。比較時は同じ画像・本文・Seedで A → B の順に1本ずつ生成します（各2本）。一括は完成版のみ保存します。";
+        help.textContent = "同名の画像と .txt を選択。比較時は同じ画像・本文・Seedで1方式ずつ生成。⑨の周数で完成版だけを保存します。";
         mode.replaceChildren(new Option("自動：04の方式に従う", "auto"),
             new Option("A：AV Bridge", "bridge"), new Option("B：Circular Padding", "circular"),
-            new Option("比較：A → B（5秒以外）", "compare"));
+            new Option("C：Circular Time", "time"),
+            new Option("比較：B → C（2本）", "compare_bc"),
+            new Option("比較：A → B → C（3本）", "compare_abc"),
+            new Option("比較：A → B（2本）", "compare"));
     }
     modeLabel.append(mode);
     const add = el("input"); add.type = "file"; add.multiple = true; add.accept = ".png,.jpg,.jpeg,.webp,.txt";
@@ -72,7 +75,8 @@ function openBatch() {
     const observe = async id => {
         clearTimeout(timer);
         const state = await json("/foxhunter/batch/" + id);
-        const modeName = {i2va:"I2VA", ref2va:"Ref2VA", loop:"LOOP", bridge:"04 A", circular:"04 B", compare:"04 A → B"}[state.mode];
+        const modeName = {i2va:"I2VA", ref2va:"Ref2VA", loop:"LOOP", bridge:"04 A", circular:"04 B", time:"04 C",
+                          compare:"04 A → B", compare_bc:"04 B → C", compare_abc:"04 A → B → C"}[state.mode];
         status.textContent = (modeName ? modeName + "： " : "") +
             (state.running ? "Pod受付済み。タブは閉じても構いません。\n" : "一括処理終了\n") +
             state.rows.map((r, i) => (i+1) + ". " + r.label + "　" + r.state + "　" + r.detail).join("\n");

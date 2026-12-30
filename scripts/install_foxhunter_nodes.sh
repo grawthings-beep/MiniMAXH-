@@ -33,6 +33,9 @@ install_pinned GACLove/ComfyUI-VFI 6176a430f12cd16003f4664c1e3c6af8e96cc3c6 Comf
 # 04B: circular sampling and AV decode only need ComfyUI + Torch. Do not
 # ship the example templates/GIFs or install the optional FILM/RIFE backend.
 install_pinned pxl-pshr/ComfyUI-MiniMaxH3-Loop e18b1de3d41f5dd8f4ad5fcdc50a72264d2746e6 ComfyUI-MiniMaxH3-Loop __init__.py LICENSE pyproject.toml
+# 04C has the same public decoder ID as 04B. Import only the implementation
+# through our adapter, outside custom_nodes, without its registration module.
+CUSTOM="${COMFYUI_ROOT}" install_pinned darkshark9/ComfyUI-H3-Circular-Loop 2dafeae1ad0761247ba8ff5c422f32c6ece7eebe foxhunter_time comfyui_h3_loop_time.py LICENSE
 
 # Full KJNodes requires these non-Torch packages. Headless OpenCV also serves
 # VideoHelperSuite without replacing the container's working PyTorch stack.

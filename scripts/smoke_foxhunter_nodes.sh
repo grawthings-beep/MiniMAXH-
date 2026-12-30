@@ -4,6 +4,8 @@ set -Eeuo pipefail
 cd "${COMFYUI_ROOT:-/opt/ComfyUI}"
 python /opt/minimax-h3/scripts/smoke_foxhunter_loop.py
 python /opt/minimax-h3/scripts/smoke_foxhunter_circular.py
+python /opt/minimax-h3/scripts/smoke_foxhunter_time.py "${COMFYUI_ROOT}"
+python /opt/minimax-h3/scripts/smoke_foxhunter_repeat.py "${COMFYUI_ROOT}" "${COMFYUI_ROOT}/custom_nodes/ComfyUI-VideoHelperSuite"
 python /opt/minimax-h3/scripts/smoke_foxhunter_reference.py
 python /opt/minimax-h3/scripts/smoke_foxhunter_attention.py
 python /opt/minimax-h3/scripts/smoke_foxhunter_detail.py

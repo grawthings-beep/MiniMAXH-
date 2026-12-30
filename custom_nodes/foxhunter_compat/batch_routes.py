@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 
 from aiohttp import web
-from .sample2_batch import build_prompt, resolve_mode, run_batch
+from .sample2_batch import COMPARISONS, PERFECT, build_prompt, resolve_mode, run_batch
 
 
 def register(server, input_directory):
@@ -32,11 +32,11 @@ def register(server, input_directory):
                         not isinstance(row["prompt"], str) or not row["prompt"].strip()):
                     raise ValueError("画像またはプロンプトが不正です")
                 row["label"] = Path(str(row.get("label", path.name))).stem[:100]
-            if mode == "compare":
-                rows = [dict(row, mode=m, label=f"{row['label']} ({name})")
-                        for row in rows for m, name in (("bridge", "A"), ("circular", "B"))]
+            if mode in COMPARISONS:
+                rows = [dict(row, mode=m, label=f"{row['label']} ({PERFECT[m][0]})")
+                        for row in rows for m in COMPARISONS[mode]]
             build_prompt(graph, rows[0]["image"], rows[0]["prompt"], "foxhunter_batch/check",
-                         mode="bridge" if mode == "compare" else mode)
+                         mode=COMPARISONS.get(mode, (mode,))[0])
         except (TypeError, ValueError, KeyError, OSError) as exc:
             raise web.HTTPBadRequest(text=str(exc)) from exc
 

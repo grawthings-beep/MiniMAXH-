@@ -7,7 +7,9 @@ from .extend import FoxHunterAppendVideo, FoxHunterVideoTail, FoxHunterExtendPla
 from .handoff import FoxHunterMotionContext, FoxHunterSaveTail, FoxHunterRefineContext
 from .loop_guide import FoxHunterLoopToggle, FoxHunterLoopGuide
 from .loop_finish import FoxHunterLoopFinish
-from .perfect_loop import FoxHunterLoopMethod, FoxHunterLoopPlan, FoxHunterPerfectSelect
+from .perfect_loop import FoxHunterLoopCheck, FoxHunterLoopMethod, FoxHunterLoopPlan, FoxHunterPerfectSelect
+from .perfect_time import FoxHunterTimeEncoder, FoxHunterTimeDecode
+from .perfect_save import FoxHunterLoopRepeat
 from .perfect_bridge import FoxHunterAVBridge, FoxHunterBridgeFinish
 from .perfect_finish import FoxHunterPerfectFinish
 from .perfect_reference import FoxHunterPerfectReference
@@ -70,6 +72,10 @@ NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
                        "FoxHunterLoopMethod": FoxHunterLoopMethod,
                        "FoxHunterLoopPlan": FoxHunterLoopPlan,
                        "FoxHunterPerfectSelect": FoxHunterPerfectSelect,
+                       "FoxHunterTimeEncoder": FoxHunterTimeEncoder,
+                       "FoxHunterTimeDecode": FoxHunterTimeDecode,
+                       "FoxHunterLoopCheck": FoxHunterLoopCheck,
+                       "FoxHunterLoopRepeat": FoxHunterLoopRepeat,
                        "FoxHunterAVBridge": FoxHunterAVBridge,
                        "FoxHunterBridgeFinish": FoxHunterBridgeFinish,
                        "FoxHunterPerfectFinish": FoxHunterPerfectFinish,

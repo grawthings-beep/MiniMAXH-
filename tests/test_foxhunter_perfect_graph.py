@@ -1,4 +1,4 @@
-"""04: serialized graph, single-branch execution, model plans and sequential A/B."""
+"""04: serialized graph, single-branch execution, model plans and sequential A/B/C."""
 import sys
 import unittest
 from pathlib import Path
@@ -8,7 +8,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "custom_nodes")]
 from build_foxhunter_perfect import build
 from foxhunter_profiles import CHECKPOINTS, select
 from foxhunter_compat import NODE_CLASS_MAPPINGS
-from foxhunter_compat.sample2_batch import build_prompt, resolve_mode
+from foxhunter_compat.sample2_batch import COMPARISONS, PERFECT, build_prompt, resolve_mode, run_batch
 
 
 class PerfectGraph(unittest.TestCase):
@@ -70,10 +70,26 @@ class PerfectGraph(unittest.TestCase):
         self.assertEqual(get(29, "conditioning"), ["37", 0])
         self.assertEqual(get(31, "latent_image"), ["27", 0])
         self.assertEqual(get(32, "samples"), ["31", 0])
+        self.assertEqual(self.nodes[3]["widgets_values"], [PERFECT["time"]])
+        self.assertEqual(self.api["42"]["inputs"], {"model": ["40", 0], "latent": ["27", 0]})
+        self.assertEqual(get(43, "conditioning"), ["37", 0])
+        self.assertEqual(get(43, "model"), ["42", 0])
+        self.assertEqual(get(44, "model"), ["42", 0])
+        self.assertEqual(get(45, "latent_image"), ["42", 1])
+        self.assertEqual(self.api["46"]["inputs"], {"samples": ["45", 0], "vae": ["10", 0], "audio_vae": ["11", 0]})
+        self.assertEqual(get(33, "c_images"), ["46", 0])
+        self.assertEqual(get(33, "c_audio"), ["46", 1])
         for key, i in ((34, 0), (36, 3)):
             self.assertEqual(get(key, "images"), ["35", i])
-            self.assertEqual(get(key, "audio"), ["35", i+1])
             self.assertEqual(get(key, "frame_rate"), ["35", 2])
+        self.assertEqual(get(36, "audio"), ["35", 4])
+        self.assertEqual(self.api["47"]["inputs"], {"images": ["35", 0], "audio": ["35", 1],
+                                                    "fps": ["35", 2], "method": ["3", 0]})
+        self.assertEqual(get(49, "source"), ["47", 0])
+        self.assertEqual(self.nodes[48]["widgets_values"], ["1"])
+        self.assertEqual(self.api["48"]["inputs"], {"images": ["35", 0], "audio": ["47", 1], "fps": ["35", 2]})
+        self.assertEqual(get(34, "audio"), ["48", 0])
+        self.assertEqual(get(34, "loop_count"), ["48", 1])
 
     def test_detail_and_reference(self):
         self.assertEqual(self.nodes[2]["widgets_values"][1], .5)
@@ -99,12 +115,14 @@ class PerfectGraph(unittest.TestCase):
 
     def test_lazy(self):
         selector = NODE_CLASS_MAPPINGS["FoxHunterPerfectSelect"]()
-        for ab in ("a", "b"):
+        for ab in ("a", "b", "c"):
             method = ab.upper()
             self.assertEqual(selector.check_lazy_status(method, 192), [ab+"_images", ab+"_audio"])
             self.assertEqual(selector.check_lazy_status(method, 192, **{ab+"_images": 0, ab+"_audio": 0}), [])
         with self.assertRaises(ValueError):
             selector.check_lazy_status("B", 158)
+        with self.assertRaisesRegex(ValueError, "新しい04"):
+            selector.check_lazy_status("C", 192, a_images=None, b_images=None)
         plan = NODE_CLASS_MAPPINGS["FoxHunterLoopPlan"]()
         image = type("Image", (), {"shape": (1,900,600,3), "__len__": lambda self: 1})()
         for preset in list(plan.LENGTHS)[:3]:
@@ -119,15 +137,15 @@ class PerfectGraph(unittest.TestCase):
         for _ in self.nodes:
             upstream |= {str(src) for _, src, _, dst, _, _ in self.wf["links"] if str(dst) in upstream}
         self.assertFalse({"38", "39", "41"} & upstream)
-        self.assertTrue({"23", "31", "40"} <= upstream)
-        for mode in ("bridge", "circular"):
+        self.assertTrue({"23", "31", "40", "45"} <= upstream)
+        for mode in PERFECT:
             api = build_prompt(self.api, "demo.png", "demo", "stem", mode=mode)
             for key in ("35", "39", "40", "41"):
                 self.assertEqual(self.api[key], api[key])
 
     def test_batch(self):
         self.assertEqual(resolve_mode(self.api), "bridge")
-        for mode in ("bridge", "circular"):
+        for mode in PERFECT:
             api = build_prompt(self.api, "a.png", "hello", "stem", mode=mode)
             self.assertNotIn("36", api)
             self.assertEqual(api["1"]["inputs"]["image"], "a.png")
@@ -138,3 +156,39 @@ class PerfectGraph(unittest.TestCase):
         self.api["2"]["inputs"]["duration"] = "5 s (A only)"
         with self.assertRaises(ValueError):
             resolve_mode(self.api, "compare")
+
+    def test_compare_sequential_delivery(self):
+        self.api["48"]["inputs"]["plays"] = "5"
+        self.api["4"]["inputs"]["noise_seed"] = 99
+        for mode, order in (("compare_abc", ("bridge", "circular", "time")), ("compare_bc", ("circular", "time"))):
+            posted, reports = [], []
+
+            def request(base, path, data=None):
+                if path == "/queue":
+                    return {"queue_running": [], "queue_pending": []}
+                if path == "/free":
+                    return {}
+                if path == "/prompt":
+                    self.assertEqual(len(posted), len(reports))
+                    posted.append(data["prompt"])
+                    return {"prompt_id": "job"}
+                self.assertEqual(path, "/history/job")
+                return {"job": {"status": {"status_str": "success", "completed": True},
+                                "outputs": {"34": {"gifs": [{"type": "output", "filename": "ok.mp4"}]},
+                                            "49": {"text": ["[04 C] check"]}}}}
+
+            rows = [dict(image="demo.png", prompt="test", mode=m) for m in COMPARISONS[mode]]
+            run_batch(self.api, rows, "test", lambda i, s, d: reports.append(d) if s == "保存済み" else None,
+                      request=request, mode=mode)
+            self.assertEqual([resolve_mode(api) for api in posted], list(order))
+            self.assertEqual(reports, ["ok.mp4\n[04 C] check"] * len(order))
+            for api in posted:
+                self.assertEqual(api["48"]["inputs"]["plays"], "5")
+                self.assertEqual(api["4"]["inputs"]["noise_seed"], 99)
+                self.assertNotIn("36", api)
+
+    def test_old_ab_export_does_not_queue_a_partial_comparison(self):
+        self.api["33"]["inputs"].pop("c_images")
+        self.assertEqual(resolve_mode(self.api, "compare"), "compare")
+        with self.assertRaisesRegex(ValueError, "新しい04"):
+            resolve_mode(self.api, "compare_abc")

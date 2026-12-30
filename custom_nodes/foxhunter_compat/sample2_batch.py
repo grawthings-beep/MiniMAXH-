@@ -8,7 +8,9 @@ import uuid
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-PERFECT = {"bridge": "A - AV Bridge", "circular": "B - Circular Padding"}
+PERFECT = {"bridge": "A - AV Bridge", "circular": "B - Circular Padding", "time": "C - Circular Time"}
+COMPARISONS = {"compare": ("bridge", "circular"), "compare_bc": ("circular", "time"),
+               "compare_abc": ("bridge", "circular", "time")}
 
 
 def resolve_mode(template, mode="auto"):
@@ -17,13 +19,18 @@ def resolve_mode(template, mode="auto"):
     if isinstance(switch, dict) and switch.get("class_type") == "FoxHunterLoopMethod":
         if mode == "auto":
             mode = next((k for k, v in PERFECT.items() if switch.get("inputs", {}).get("method") == v), None)
-        if mode not in PERFECT and mode != "compare":
-            raise ValueError("04では A / B / A → B のどれかを指定してください。")
+        if mode not in PERFECT and mode not in COMPARISONS:
+            raise ValueError("04では A / B / C または比較方式を指定してください。")
+        branches = COMPARISONS.get(mode, (mode,))
         duration = template["2"]["inputs"]["duration"]
         if mode != "bridge" and duration in ("5 s (A only)", "13.5 s (A only)"):
-            raise ValueError("5秒・13.5秒はA専用です。比較にはA・B共通の尺を選んでください。")
-        if mode != "circular" and duration == "14.875 s (B only)":
-            raise ValueError("14.875秒はB専用です。比較にはA・B共通の尺を選んでください。")
+            raise ValueError("5秒・13.5秒はA専用です。")
+        if "bridge" in branches and duration in ("14.875 s (B only)", "14.875 s (B / C)"):
+            raise ValueError("14.875秒はB/C専用です。")
+        if "time" in branches and "33" in template:
+            ports = template["33"].get("inputs", {})
+            if ports.get("c_images") != ["46", 0] or ports.get("c_audio") != ["46", 1]:
+                raise ValueError("Cは新しい04で利用できます。ワークフロー一覧から開き直してください。")
         return mode
     if mode not in ("auto", "i2va", "ref2va", "loop"):
         raise ValueError("一括生成のモードは auto / i2va / ref2va / loop を指定してください。")
@@ -62,8 +69,8 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
         graph["34"]["inputs"].update(filename_prefix=prefix + "_" + mode, save_output=True)
         graph.pop("36", None)  # no temporary two-cycle movie during bulk jobs
         return graph
-    if mode == "compare":
-        raise ValueError("比較生成はA・Bを1件ずつ送信してください。")
+    if mode in COMPARISONS:
+        raise ValueError("比較生成は方式ごとに1件ずつ送信してください。")
 
     def inputs(key, kind):
         node = graph.get(key)
@@ -185,9 +192,14 @@ def await_mp4(base, job, request, pause):
                 messages = [v.get("exception_message", k) for k, v in status.get("messages", [])
                             if k in ("execution_error", "execution_interrupted")]
                 raise RuntimeError("; ".join(messages) or "ComfyUIで生成失敗／中断")
-            for f in row.get("outputs", {}).get("34", {}).get("gifs", []):
+            outputs = row.get("outputs", {})
+            for f in outputs.get("34", {}).get("gifs", []):
                 if f.get("type") == "output" and f.get("filename", "").lower().endswith(".mp4"):
-                    return "/".join(x for x in (f.get("subfolder"), f["filename"]) if x)
+                    path = "/".join(x for x in (f.get("subfolder"), f["filename"]) if x)
+                    result = outputs.get("49", {}).get("text", [])
+                    if result and isinstance(result[0], str) and result[0].startswith("[04 "):
+                        return path + "\n" + result[0]
+                    return path
             raise RuntimeError("Final Video の保存済みMP4を確認できません")
         queue = request(base, "/queue")
         present = any(item[1] == job for name in ("queue_pending", "queue_running") for item in queue[name])
@@ -210,7 +222,7 @@ def run_batch(template, rows, base, report, request=call, pause=time.sleep, *, m
                     request(base, "/free", {"free_memory": True, "unload_models": True})
             stem = re.sub(r"[^\w-]+", "_", row.get("label") or row["image"].rsplit("/", 1)[-1].rsplit(".", 1)[0])[:48]
             prefix = f"foxhunter_batch/{run_id}/{i+1:03}_{stem}"
-            current = row["mode"] if mode == "compare" else mode
+            current = row["mode"] if mode in COMPARISONS else mode
             graph = build_prompt(template, row["image"], row["prompt"], prefix, mode=current)
             report(i, "送信中", "")
             extra = {"extra_pnginfo": {"workflow": {"extra": {
