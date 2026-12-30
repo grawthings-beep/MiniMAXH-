@@ -1,4 +1,5 @@
 """FoxHunter 04: low-sigma, picture-conditioned detail on a closed video ring."""
+from time import perf_counter
 
 
 def _audio_window(wave, start, length):
@@ -59,7 +60,10 @@ def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigm
     shape = (*highs[0].shape[:2], rows, *highs[0].shape[-2:])
     ring = noise.generate_noise({"samples": highs[0].new_empty(shape)}).cpu()
     outputs = []
+    print(f"[foxhunter 04] refine: {len(windows)} windows, {[length for _, length in windows]} frames, "
+          f"{len(sigmas)-1} steps each, audio frozen", flush=True)
     for video, track, (start, length) in zip(highs, contexts, windows):
+        started = perf_counter()
         mm.throw_exception_if_processing_interrupted()
         if video.shape[2] != (length - 5) // 17 * 5 + 2:
             raise ValueError("04: LBH video window does not match the H3 temporal grid.")
@@ -72,4 +76,6 @@ def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigm
         if refined.shape != video.shape or not torch.isfinite(refined).all():
             raise ValueError("04: invalid video after H3 detail pass. Disable refine to compare.")
         outputs.append(refined)
+        print(f"[foxhunter 04] refined window {len(outputs)}/{len(windows)}: "
+              f"{perf_counter()-started:.1f}s", flush=True)
     return outputs

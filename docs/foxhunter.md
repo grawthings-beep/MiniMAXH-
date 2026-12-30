@@ -30,14 +30,29 @@ before creating a fresh ephemeral Pod. The startup script does not delete saved 
    同じSeedでも生成の仕組みが異なるため同じ動きにはならない。
 3. 右端は完成版（出力先 `FoxHunter/04_A_Bridge` または `04_B_Circular`）。
    その左は長辺512px以下の2周確認用の一時MP4。中央の継ぎ目だけを確認し、画質は右端で見る。
-4. ⑦の `upscale` と `refine` は両方ON。LBH 3Dで縦横2倍 → 元絵を再参照して
-   映像だけを再描画（各区間Euler 4 steps、実際の開始σ 0.25）。端は反対側から補い、
-   同じフレームの重複区間だけを合成。音声は対応する区間を条件にして元の1周をそのまま使用。
-   再描画で顔が変われば `denoise` を0.20へ。従来の拡大と比較するなら `refine` だけOFF。
-   RIFEは任意（初期OFF）。最終→先頭も補間して24→48fps、音の長さは変えない。
-   軽く試すなら4.25秒・`upscale` OFF（再描画も実行しない）。OOM時は生成MPを0.35に下げる。
+4. 左端の⑦で仕上げを選択。⑧の `upscale` は初期ON（LBH 3Dで縦横2倍）。
+   OFFなら全モードで拡大・再描画を省略。RIFEは任意（初期OFF）、最終→先頭も補間して24→48fps。
+   同じPodで③をfixedにし、他の設定は変えずに⑦だけ変更すれば、キャッシュが残る限り生成済みの1周を使える。
 5. 一括は04を開き「画像を一括登録」→同名の画像とtxt→「比較：A → B」。
    各行のAを保存してからB、次に次行へ。1組2本分の計算。完成版のみ保存。1方式だけも可。
+
+| ⑦ preset | 映像の再描画 | 8.5秒での再描画対象 |
+|---|---|---|
+| Fast / 高速 | なし。拡大のみ | 0 |
+| Standard / 標準（初期値） | 2 steps、対応GPUでSparse | 3区間 × 90枚 × 2 |
+| Quality / 最高画質 | 従来の4 steps、通常Attention | 4区間 × 107枚 × 4 |
+
+元絵の参照と音声は3モード共通。再描画の開始σは0.25。顔が変わる場合は⑦の `denoise` を0.20に下げる。
+前後を反対側から補い、同一フレーム同士だけを重ねてつなぐ。高速・標準は区間を均等化し、
+標準では映像VAE用の前後各17フレームを再描画から除外。対応する音声区間は固定し、出力は元の1周を使用。
+処理量の差は実時間の比ではない。`[foxhunter 04] refined window` と `finish before RIFE` で比較する。
+
+⑦の `sparse` は標準の再描画用。ComfyUIのBlockSparseAttentionを追加学習不要のSol-Attnで使用し、
+元絵・テキスト・音声への参照を保護。非対応時は `Sparse bypass` と表示し通常処理を使用。
+生成用Sparseは別スイッチ（初期OFF）。ONにすると元のループも再生成されるので、仕上げ比較中は変更しない。
+環境変数は変更不要。80GB機で起動オプションを比較するならPod単位で
+`COMFYUI_ARGS="--vram-headroom 2 --disable-fast-disk"`。Dynamic VRAM有効時には固定版の
+ComfyUIでは `--lowvram` は無効なので、外すことによる高速化は想定しない。
 
 **A** はI2VAの90枚から最初の8枚を除き、両端でも動いている区間を音ごと選択。
 その末尾と冒頭の各39枚・各65音声トークンを固定し、間だけ生成する。
@@ -50,6 +65,14 @@ before creating a fresh ephemeral Pod. The startup script does not delete saved 
 | 5秒 (A専用) | 158 / 40 | – | 120 |
 | 6.375秒 | 192 / 39 | 158 | 153 |
 | 8.5秒 | 243 / 39 | 209 | 204 |
+| 10.625秒 | 294 / 39 | 260 | 255 |
+| 12.75秒 | 345 / 39 | 311 | 306 |
+| 13.5秒 (A専用) | 362 / 40 | – | 324 |
+| 14.875秒 (B専用・実験) | – | 362 | 357 |
+
+これは04のプリセット上限。Aは両端の重複を除き、Bは最後の5フレームを除く。
+Bの最長設定は循環計算時にさらに前後各17フレーム相当を使う。長尺はVRAM・ホストRAM負荷も増える。
+まず0.35MP、RIFE OFF、拡大OFFで確認し、次に高速から試す。A→B比較は共通尺のみ。
 
 静止画に戻す指定は不要。元画像と同じ最初のコマは残らず、顔や動き、音の連続性は
 素材やSeedに依存する。参考：[AV Bridgeの公開例](https://github.com/BuffMcBigHuge/Comfiest/blob/main/workflows/minimaxh3/api/perfect-loop-minimax-h3.api.json)、

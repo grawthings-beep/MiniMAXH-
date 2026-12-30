@@ -7,6 +7,8 @@ def main():
     root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.cwd()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes"))
     from foxhunter_compat.perfect_detail import refine_windows
+    from foxhunter_compat.perfect_speed import FoxHunterLoopPreset
+    from foxhunter_compat.perfect_finish import _upscale_loop
     from foxhunter_compat.refine import FoxHunterRefineSigmas
     sys.path.insert(0, str(root))
     sys.argv[1:] = ["--cpu"]
@@ -27,7 +29,7 @@ def main():
 
     class AudioEncoder:
         def encode(self, pcm):
-            assert pcm.shape == (1, 178 * 800, 2)
+            assert pcm.shape in ((1, 178 * 800, 2), (1, 150 * 800, 2))
             tokens = pcm[:, ::800].movedim(-1, 1).unsqueeze(1).expand(-1, 32, -1, -1).contiguous()
             audio_inputs.append(tokens.clone())
             return tokens
@@ -79,6 +81,38 @@ def main():
     # and per-position noise should produce identical overlapping rows.
     torch.testing.assert_close(outputs[0][:, :, 15:], outputs[1][:, :, :17])
     print("[foxhunter] 04 detail CPU: 2 joint windows × 4 Euler steps, frozen audio and shared noise OK")
+
+    class GuardCodec:
+        def encode(self, frames):
+            assert frames.shape == (124, 32, 48, 3)
+            return torch.ones(1, 24, 37, 2, 3)
+
+        def decode(self, latent):
+            assert latent.shape == (1, 24, 37, 4, 6)
+            assert (latent[:, :, :5] == 1).all() and (latent[:, :, -5:] == 1).all()
+            assert not (latent[:, :, 5:-5] == 1).all()
+            return torch.ones(124, 64, 96, 3)
+
+    audio_inputs.clear()
+    observed.clear()
+    sigmas, refine, compact, _ = FoxHunterLoopPreset().choose(FoxHunterLoopPreset.STANDARD)
+    assert refine and compact
+    wave = torch.rand(1, 2, 272000)
+    original = wave.clone()
+
+    def sample(highs, windows):
+        assert windows == [(-34, 90), (34, 90), (102, 90)]
+        return refine_windows(highs, windows, wave, AudioEncoder(), noise, guider, sampler, sigmas)
+
+    with torch.inference_mode():
+        output = _upscale_loop(torch.zeros(204, 32, 48, 3), GuardCodec(),
+                               lambda x, w, h: x.repeat_interleave(2, -1).repeat_interleave(2, -2),
+                               sample, compact=True)
+    assert len(observed) == 6 and output.shape == (204, 64, 96, 3)
+    assert torch.equal(wave, original)
+    for step, track in enumerate(observed):
+        torch.testing.assert_close(track, audio_inputs[step // 2])
+    print("[foxhunter] 04 Standard CPU: 3 × 90 frames × 2 steps, 204 frames, VAE guards and audio OK")
 
 
 if __name__ == "__main__":

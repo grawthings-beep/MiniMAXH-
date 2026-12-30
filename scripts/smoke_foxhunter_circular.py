@@ -38,7 +38,7 @@ def main():
         model, = patch.patch(base, pad_clips=1, views=views, rotate=True)
         sample, = model.get_all_wrappers(WrappersMP.SAMPLER_SAMPLE)
         forward, = model.get_all_wrappers(WrappersMP.DIFFUSION_MODEL)
-        for length in (107, 158):
+        for length in (107, 158, 209, 260, 311, 362):
             latent = EmptyMiniMaxH3LatentAV.execute(96, 64, length)[0]
             video, audio = (torch.randn_like(x) for x in latent["samples"].unbind())
             noise, shapes = comfy.utils.pack_latents([video, audio])

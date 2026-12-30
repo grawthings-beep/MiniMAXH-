@@ -52,6 +52,14 @@ def smoke_bridge():
     assert torch.equal(check["waveform"], av["waveform"].repeat(1, 1, 2))
     print("[foxhunter] 04A CPU: 192 → 153 frames, 204000 samples, two-cycle preview OK")
 
+    # The longest A-only preset needs one additional core frame for a
+    # whole-sample 24 fps cut; the masked handles stay 39 frames each.
+    target, core, sound = FoxHunterAVBridge().prepare(anchor, track(90), Video(), Audio(), 362)
+    assert len(core) == 40 and target["samples"].tensors[1].shape[-1] == 603
+    images, audio = FoxHunterBridgeFinish().finish(torch.rand(362, 64, 96, 3), track(362), core, sound)
+    assert len(images) == 324 and audio["waveform"].shape == (1, 2, 432000)
+    print("[foxhunter] 04A CPU: 362 → 324 frames, 432000 samples OK")
+
 
 def main():
     # Pass the two source directories explicitly for local testing.

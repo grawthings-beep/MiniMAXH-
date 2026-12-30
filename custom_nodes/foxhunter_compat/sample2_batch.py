@@ -19,8 +19,11 @@ def resolve_mode(template, mode="auto"):
             mode = next((k for k, v in PERFECT.items() if switch.get("inputs", {}).get("method") == v), None)
         if mode not in PERFECT and mode != "compare":
             raise ValueError("04では A / B / A → B のどれかを指定してください。")
-        if mode != "bridge" and template["2"]["inputs"]["duration"] == "5 s (A only)":
-            raise ValueError("5秒はA専用です。比較は6.375秒・4.25秒・8.5秒で実行してください。")
+        duration = template["2"]["inputs"]["duration"]
+        if mode != "bridge" and duration in ("5 s (A only)", "13.5 s (A only)"):
+            raise ValueError("5秒・13.5秒はA専用です。比較にはA・B共通の尺を選んでください。")
+        if mode != "circular" and duration == "14.875 s (B only)":
+            raise ValueError("14.875秒はB専用です。比較にはA・B共通の尺を選んでください。")
         return mode
     if mode not in ("auto", "i2va", "ref2va", "loop"):
         raise ValueError("一括生成のモードは auto / i2va / ref2va / loop を指定してください。")

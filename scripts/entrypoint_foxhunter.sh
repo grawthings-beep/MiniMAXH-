@@ -55,7 +55,7 @@ fi
 if [[ "${MODE}" == base || "${MODE}" == all ]]; then
   test -s "${COMFYUI_ROOT}/custom_nodes/ComfyUI-MiniMaxH3-Loop/__init__.py"
   test -s "${COMFYUI_ROOT}/custom_nodes/ComfyUI-MiniMaxH3Mod/__init__.py"
-  for part in perfect_bridge perfect_finish perfect_loop perfect_reference perfect_detail; do
+  for part in perfect_bridge perfect_finish perfect_loop perfect_reference perfect_detail perfect_speed perfect_attention; do
     test -s "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/${part}.py"
   done
 fi

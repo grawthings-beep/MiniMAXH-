@@ -32,14 +32,18 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         ["A - AV Bridge"], ["FOX_METHOD"])
     add(1, "LoadImage", "② 共通の参照画像", 550, [], ["IMAGE", "MASK"])
     add(4, "RandomNoise", "③ Seed  ·  比較中は fixed", 110, [42, "fixed"], ["NOISE"])
-    add(5, "MarkdownNote", "比較の手順", 345, [
+    add(39, "FoxHunterLoopPreset", "⑦ 仕上げ速度  ·  A / B 共通", 215,
+        ["Standard / 標準 · 2 steps", True, 0.25], ["SIGMAS", "refine:BOOLEAN", "compact:BOOLEAN", "use_sparse:BOOLEAN"])
+    add(5, "MarkdownNote", "比較の手順", 435, [
         "**A** 元絵から動かし、動いている部分を音ごと使って一周を生成。\n\n"
         "**B** 元絵は外見の参照のみ。開始と終了を固定せず循環生成。\n\n"
         "まずAで実行 → ①だけBに変更して再実行。右端に完成版と2周プレビュー。"
         "一括なら「画像を一括登録」から A → B で順番に比較。\n\n"
-        "元絵の保持は⑥RefMod、細部の再描画は⑦refine。拡大のみならrefineをOFF。"
-        "顔が変わるときは⑤LoRAをOFFにして同じSeedで比較。\n\n"
-        "5秒はA専用。軽く試すなら4.25秒・拡大OFF。画質は右端の完成版で確認。"])
+        "元絵の保持は⑥RefMod。顔が変わるときは⑤LoRAをOFFにして同じSeedで比較。\n\n"
+        "⑦ 高速＝2倍拡大のみ / 標準＝2ステップ・対応GPUでSparse / 最高画質＝従来の4ステップ。"
+        "⑧ upscale OFFなら全モードで拡大・再描画なし。\n\n"
+        "A/B比較は最長12.75秒。5秒・13.5秒はA専用、14.875秒はB専用（実験）。"
+        "長尺は0.35MPから。画質は右端の完成版で確認。"])
     column("02   /   演出と共通モデル", 568, "#237561")
     add(2, "FoxHunterLoopPlan", "④ 尺 / 生成MP / 動きと音  ·  英語全文", 435,
         ["6.375 s", 0.50, PROMPT],
@@ -51,6 +55,9 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
     connect(7, model=6)
     add(8, "MiniMaxH3SigmaShift", "映像 / 音声 Shift", 120, [12, preset.audio_shift], ["MODEL"], ["model:MODEL"])
     connect(8, model=7)
+    add(40, "FoxHunterLoopAttention", "生成用Sparse  ·  任意 / 仕上げは⑦で設定", 106,
+        [False], ["MODEL"], ["model:MODEL"])
+    connect(40, model=8)
     add(9, "CLIPLoader", "Qwen3-VL", 141, [CLIP, "minimax", "default"], ["CLIP"])
     add(10, "VAELoader", "Video VAE", 92, ["minimax_h3_video_vae_int8_convrot.safetensors"], ["VAE"])
     add(11, "VAELoader", "Audio VAE", 92, [AUDIO], ["VAE"])
@@ -85,7 +92,7 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
     add(14, "MiniMaxH3AddGuide", "先頭だけ元絵を指定", 190, [0], ["positive:CONDITIONING"],
         ["positive:CONDITIONING", "latent:LATENT", "vae:VAE", "audio_vae:VAE", "image:IMAGE", "audio:AUDIO"])
     connect(14, positive=37, latent=(13, 1), vae=10, image=1)
-    sample(15, "A1  ·  動き出すまでを含めて生成", 8, 14, (13, 1))
+    sample(15, "A1  ·  動き出すまでを含めて生成", 40, 14, (13, 1))
 
     column("A2   /   AV Bridge  ·  動きでつなぐ", 436, "#886532")
     add(20, "FoxHunterAVBridge", "静止区間を避けて映像と音を両端に配置", 186, [192],
@@ -93,7 +100,7 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         ["images:IMAGE", "audio:AUDIO", "vae:VAE", "audio_vae:VAE", "@length:INT"])
     connect(20, images=18, audio=19, vae=10, audio_vae=11, length=(2, 2))
     # Reference only. Do NOT reapply the start still to the masked bridge.
-    sample(21, "A2  ·  戻りの動きを生成", 8, 37, 20)
+    sample(21, "A2  ·  戻りの動きを生成", 40, 37, 20)
     add(26, "FoxHunterBridgeFinish", "重複区間を除去  ·  音声付き1周", 154, [], ["IMAGE", "AUDIO"],
         ["images:IMAGE", "audio:AUDIO", "core_images:IMAGE", "core_audio:AUDIO"])
     connect(26, images=24, audio=25, core_images=(20, 1), core_audio=(20, 2))
@@ -103,7 +110,7 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         [512, 896, 158], ["LATENT"], ["@width:INT", "@height:INT", "@length:INT"])
     connect(27, width=2, height=(2, 1), length=(2, 3))
     add(28, "MiniMaxH3Loop", "循環パッチ  ·  音声優先は views 2", 170, [1, 2, True], ["MODEL"], ["model:MODEL"])
-    connect(28, model=8)
+    connect(28, model=40)
     sample(29, "B  ·  循環サンプリング", 28, 37, 27, decode=False)
     add(32, "MiniMaxH3LoopDecode", "循環デコード  ·  映像と音声", 135, [1], ["IMAGE", "AUDIO"],
         ["samples:LATENT", "vae:VAE", "audio_vae:VAE"])
@@ -113,17 +120,18 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         ["IMAGE", "AUDIO", "filename_prefix:STRING"],
         ["method:FOX_METHOD", "bridge_length:INT", "a_images:IMAGE", "a_audio:AUDIO", "b_images:IMAGE", "b_audio:AUDIO"])
     connect(33, method=3, bridge_length=(2, 2), a_images=26, a_audio=(26, 1), b_images=32, b_audio=(32, 1))
+    add(41, "FoxHunterLoopAttention", "仕上げ用Sparse  ·  ⑦に連動", 112,
+        [True], ["MODEL"], ["model:MODEL", "@enabled:BOOLEAN"])
+    connect(41, model=8, enabled=(39, 3))
     add(38, "BasicGuider", "仕上げ用  ·  元絵を参照 / 先頭固定なし", 100, [],
         ["GUIDER"], ["model:MODEL", "conditioning:CONDITIONING"])
-    connect(38, model=8, conditioning=37)
-    add(39, "FoxHunterRefineSigmas", "再描画  ·  実際の開始σ / 弱めは0.20", 130,
-        [4, 0.25], ["SIGMAS"], ["model:MODEL"])
-    connect(39, model=8)
-    add(35, "FoxHunterPerfectFinish", "⑦ 循環×2 / RIFE / refine＝映像のみ再描画", 325, [True, False, True],
+    connect(38, model=41, conditioning=37)
+    add(35, "FoxHunterPerfectFinish", "⑧ 循環×2 / RIFE  ·  仕上げは⑦に連動", 375, [True, False, True, True],
         ["IMAGE", "AUDIO", "fps:FLOAT", "check_images:IMAGE", "check_audio:AUDIO"],
         ["images:IMAGE", "audio:AUDIO", "vae:VAE", "audio_vae:VAE", "noise:NOISE",
-         "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS"])
-    connect(35, images=33, audio=(33, 1), vae=10, audio_vae=11, noise=4, guider=38, sampler=12, sigmas=39)
+         "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS", "@refine:BOOLEAN", "@compact:BOOLEAN"])
+    connect(35, images=33, audio=(33, 1), vae=10, audio_vae=11, noise=4, guider=38, sampler=12,
+            sigmas=39, refine=(39, 1), compact=(39, 2))
 
     for key, slot, save, title in [(36, 3, False, "継ぎ目のみ確認  ·  2周 / 長辺512px以下（仮）"),
                                     (34, 0, True, "完成版  ·  音声付きMP4")]:
@@ -138,7 +146,7 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         connect(key, images=(35, slot), audio=(35, slot+1), frame_rate=(35, 2))
         if save:
             wire((33, 2), key, "filename_prefix")
-    return dict(id="e45d6955-b8b3-4ec2-8742-6914c5966a12", revision=2, version=0.4,
+    return dict(id="e45d6955-b8b3-4ec2-8742-6914c5966a12", revision=3, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

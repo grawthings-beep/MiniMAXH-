@@ -16,7 +16,8 @@ class PerfectBridgeContract(unittest.TestCase):
     def test_native_grid_and_comparison_durations(self):
         self.assertEqual(FoxHunterAVBridge.RETURN_TYPES, ("LATENT", "IMAGE", "AUDIO"))
         self.assertEqual(FoxHunterBridgeFinish.RETURN_TYPES, ("IMAGE", "AUDIO"))
-        for n, count in ((141, 102), (158, 120), (192, 153), (243, 204)):
+        for n, count in ((141, 102), (158, 120), (192, 153), (243, 204),
+                         (294, 255), (345, 306), (362, 324)):
             self.assertEqual(n - 78 + core_size(n), count)
         for n in (90, 120, 159, 379):
             with self.assertRaises(ValueError):
@@ -71,9 +72,9 @@ class PerfectBridgeTensors(unittest.TestCase):
         t = self.t
         anchor = t.arange(90, dtype=t.float32).view(-1, 1, 1, 1).expand(90, 32, 64, 3) / 90
         sound = self.track(90)
-        for n in (141, 158, 192, 243):
+        for n in (141, 158, 192, 243, 294, 345, 362):
             with self.subTest(n=n):
-                size = 40 if n == 158 else 39
+                size = 40 if n in (158, 362) else 39
                 latent, core, track = FoxHunterAVBridge().prepare(anchor, sound, self.vae, None, n)
                 self.assertTrue(t.equal(core, anchor[8:8 + size]))
                 v, a = latent["samples"].tensors

@@ -80,13 +80,20 @@ class PerfectGraph(unittest.TestCase):
         self.assertEqual(self.nodes[7]["type"], "PixaromaLoraLoader")
         self.assertEqual(self.nodes[13]["widgets_values"][-1], "max")
         self.assertEqual(self.nodes[37]["widgets_values"], [True, 1.0])
-        self.assertEqual(self.nodes[35]["widgets_values"], [True, False, True])
-        self.assertEqual(self.nodes[39]["widgets_values"], [4, .25])
+        self.assertEqual(self.nodes[35]["widgets_values"], [True, False, True, True])
+        preset = NODE_CLASS_MAPPINGS["FoxHunterLoopPreset"]
+        self.assertEqual(self.nodes[39]["widgets_values"], [preset.STANDARD, True, .25])
         self.assertEqual(self.nodes[34]["widgets_values"]["crf"], 12)
-        self.assertEqual(self.api["38"]["inputs"], {"model": ["8", 0], "conditioning": ["37", 0]})
+        self.assertEqual(self.api["38"]["inputs"], {"model": ["41", 0], "conditioning": ["37", 0]})
+        self.assertEqual(self.api["41"]["inputs"], {"model": ["8", 0], "enabled": ["39", 3]})
+        self.assertEqual(self.nodes[40]["widgets_values"], [False])
+        self.assertEqual(self.api["40"]["inputs"], {"model": ["8", 0]})
+        for key in ("15", "16", "21", "22", "28"):
+            self.assertEqual(self.api[key]["inputs"]["model"], ["40", 0])
         self.assertEqual(self.api["35"]["inputs"], {
             "images": ["33", 0], "audio": ["33", 1], "vae": ["10", 0], "audio_vae": ["11", 0],
-            "noise": ["4", 0], "guider": ["38", 0], "sampler": ["12", 0], "sigmas": ["39", 0]})
+            "noise": ["4", 0], "guider": ["38", 0], "sampler": ["12", 0], "sigmas": ["39", 0],
+            "refine": ["39", 1], "compact": ["39", 2]})
         self.assertEqual(self.api["8"]["inputs"]["model"], ["7", 0])
         self.assertEqual(self.api["7"]["inputs"]["model"], ["6", 0])
 
@@ -105,6 +112,18 @@ class PerfectGraph(unittest.TestCase):
             self.assertEqual(a - 39, b - 5)
             self.assertLessEqual(w*h, 350000)
             self.assertTrue(h > w and not (h%32 or w%32))
+
+    def test_changing_finish_does_not_invalidate_base_loop(self):
+        # Cache identity for 33's upstream graph must not depend on 39.
+        upstream = {"33"}
+        for _ in self.nodes:
+            upstream |= {str(src) for _, src, _, dst, _, _ in self.wf["links"] if str(dst) in upstream}
+        self.assertFalse({"38", "39", "41"} & upstream)
+        self.assertTrue({"23", "31", "40"} <= upstream)
+        for mode in ("bridge", "circular"):
+            api = build_prompt(self.api, "demo.png", "demo", "stem", mode=mode)
+            for key in ("35", "39", "40", "41"):
+                self.assertEqual(self.api[key], api[key])
 
     def test_batch(self):
         self.assertEqual(resolve_mode(self.api), "bridge")

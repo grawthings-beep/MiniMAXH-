@@ -74,7 +74,8 @@ class PerfectFinishTest(unittest.TestCase):
         t = self.t
         vae = SimpleNamespace(encode=lambda x: x, decode=lambda x: x)
 
-        def lbh(images, vae, detail):
+        def lbh(images, vae, detail, compact=False):
+            self.assertFalse(compact)
             return pf._upscale_loop(images, vae, lambda x, w, h: x.repeat_interleave(
                 2, 1).repeat_interleave(2, 2), detail)
 
