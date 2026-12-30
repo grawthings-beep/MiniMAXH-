@@ -1,0 +1,75 @@
+"""FoxHunter 04: low-sigma, picture-conditioned detail on a closed video ring."""
+
+
+def _audio_window(wave, start, length):
+    """Give H3 matching 40 Hz context (800 PCM samples/token), even across zero."""
+    import torch
+
+    offset = round(start * 32000 / 24)
+    tokens = round(length * 40 / 24)
+    idx = (torch.arange(tokens * 800, device="cpu") + offset) % wave.shape[-1]
+    return wave.index_select(-1, idx).movedim(1, -1), tokens
+
+
+class _WindowNoise:
+    """Adjacent windows see the same noise at the same point of the motion."""
+
+    def __init__(self, seed, ring, start):
+        self.seed = seed
+        self.ring = ring
+        self.offset = round(start * 5 / 17)
+
+    def generate_noise(self, latent):
+        import torch
+        from comfy.nested_tensor import NestedTensor
+
+        video, audio = latent["samples"].tensors
+        indices = (torch.arange(video.shape[2], device="cpu") + self.offset) % self.ring.shape[2]
+        return NestedTensor([self.ring.index_select(2, indices), torch.zeros_like(audio)])
+
+
+def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigmas):
+    """Run one window at a time. Never pass the bridge's still-frame anchors.
+
+    Encode all audio contexts first so we do not alternate between loading
+    the diffusion model and the audio VAE for every chunk. The final mux uses
+    the original waveform; the joint audio latent is read-only conditioning.
+    """
+    import torch
+    import comfy.model_management as mm
+    from comfy.nested_tensor import NestedTensor
+    from comfy_extras.nodes_custom_sampler import SamplerCustomAdvanced
+
+    if wave.shape[:2] != (1, 2) or not highs or len(windows) != len(highs):
+        raise ValueError("04: expected one stereo audio cycle and matching LBH windows.")
+    if not (0 < sigmas[0] <= 0.5 and sigmas[-1] == 0 and (sigmas.diff() < 0).all()):
+        raise ValueError("04: use the bounded FoxHunterRefineSigmas schedule.")
+    contexts = []
+    for start, length in windows:
+        mm.throw_exception_if_processing_interrupted()
+        pcm, tokens = _audio_window(wave, start, length)
+        track = audio_vae.encode(pcm).cpu()
+        if track.shape != (1, 32, 2, tokens):
+            raise ValueError(f"04: expected {tokens} H3 audio tokens, got {tuple(track.shape)}.")
+        contexts.append(track)
+
+    # Five latent rows per 17 frames. In the 120-frame A variant only the
+    # NOISE period is rounded; never stretch, trim or retime the actual clip.
+    rows = round(wave.shape[-1] * 24 / 32000 * 5 / 17)
+    shape = (*highs[0].shape[:2], rows, *highs[0].shape[-2:])
+    ring = noise.generate_noise({"samples": highs[0].new_empty(shape)}).cpu()
+    outputs = []
+    for video, track, (start, length) in zip(highs, contexts, windows):
+        mm.throw_exception_if_processing_interrupted()
+        if video.shape[2] != (length - 5) // 17 * 5 + 2:
+            raise ValueError("04: LBH video window does not match the H3 temporal grid.")
+        # LBH removes the original masks. Build a fresh joint mask AFTER it.
+        latent = {"samples": NestedTensor([video, track]),
+                  "noise_mask": NestedTensor([torch.ones_like(video[:, :1]), torch.zeros_like(track[:, :1])])}
+        local_noise = _WindowNoise(noise.seed, ring, start)
+        result = SamplerCustomAdvanced.execute(local_noise, guider, sampler, sigmas, latent)[0]
+        refined = result["samples"].tensors[0].cpu()
+        if refined.shape != video.shape or not torch.isfinite(refined).all():
+            raise ValueError("04: invalid video after H3 detail pass. Disable refine to compare.")
+        outputs.append(refined)
+    return outputs

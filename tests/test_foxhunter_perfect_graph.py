@@ -36,8 +36,10 @@ class PerfectGraph(unittest.TestCase):
             if n["type"].startswith("FoxHunter"):
                 cls = NODE_CLASS_MAPPINGS[n["type"]]
                 self.assertEqual(cls.RETURN_TYPES, tuple(p["type"] for p in n["outputs"]))
+                schema = cls.INPUT_TYPES()
+                ports = {**schema["required"], **schema.get("optional", {})}
                 for port in n["inputs"]:
-                    self.assertEqual(cls.INPUT_TYPES()["required"][port["name"]][0], port["type"])
+                    self.assertEqual(ports[port["name"]][0], port["type"])
             x, y = n["pos"]
             w, h = n["size"]
             self.assertEqual(sum(l <= x and y >= t and x+w <= l+gw and y+h <= t+gh
@@ -59,15 +61,34 @@ class PerfectGraph(unittest.TestCase):
         def get(k, port):
             return self.api[str(k)]["inputs"][port]
         self.assertEqual(get(15, "conditioning"), ["14", 0])
-        self.assertEqual(get(21, "conditioning"), ["13", 0])
+        self.assertEqual(get(14, "positive"), ["37", 0])
+        self.assertEqual(get(37, "conditioning"), ["13", 0])
+        self.assertEqual(get(21, "conditioning"), ["37", 0])
         self.assertEqual(get(23, "latent_image"), ["20", 0])
         self.assertEqual(get(27, "length"), ["2", 3])
         self.assertEqual(get(29, "model"), ["28", 0])
+        self.assertEqual(get(29, "conditioning"), ["37", 0])
+        self.assertEqual(get(31, "latent_image"), ["27", 0])
         self.assertEqual(get(32, "samples"), ["31", 0])
         for key, i in ((34, 0), (36, 3)):
             self.assertEqual(get(key, "images"), ["35", i])
             self.assertEqual(get(key, "audio"), ["35", i+1])
             self.assertEqual(get(key, "frame_rate"), ["35", 2])
+
+    def test_detail_and_reference(self):
+        self.assertEqual(self.nodes[2]["widgets_values"][1], .5)
+        self.assertEqual(self.nodes[7]["type"], "PixaromaLoraLoader")
+        self.assertEqual(self.nodes[13]["widgets_values"][-1], "max")
+        self.assertEqual(self.nodes[37]["widgets_values"], [True, 1.0])
+        self.assertEqual(self.nodes[35]["widgets_values"], [True, False, True])
+        self.assertEqual(self.nodes[39]["widgets_values"], [4, .25])
+        self.assertEqual(self.nodes[34]["widgets_values"]["crf"], 12)
+        self.assertEqual(self.api["38"]["inputs"], {"model": ["8", 0], "conditioning": ["37", 0]})
+        self.assertEqual(self.api["35"]["inputs"], {
+            "images": ["33", 0], "audio": ["33", 1], "vae": ["10", 0], "audio_vae": ["11", 0],
+            "noise": ["4", 0], "guider": ["38", 0], "sampler": ["12", 0], "sigmas": ["39", 0]})
+        self.assertEqual(self.api["8"]["inputs"]["model"], ["7", 0])
+        self.assertEqual(self.api["7"]["inputs"]["model"], ["6", 0])
 
     def test_lazy(self):
         selector = NODE_CLASS_MAPPINGS["FoxHunterPerfectSelect"]()

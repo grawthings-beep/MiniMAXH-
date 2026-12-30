@@ -12,7 +12,7 @@ class FoxHunterLoopPlan:
         return {"required": {
             "image": ("IMAGE",),
             "duration": (list(cls.LENGTHS),),
-            "megapixels": ("FLOAT", {"default": 0.35, "min": 0.2, "max": 1.0, "step": 0.05}),
+            "megapixels": ("FLOAT", {"default": 0.50, "min": 0.2, "max": 1.0, "step": 0.05}),
             "prompt": ("STRING", {"multiline": True}),
         }}
 

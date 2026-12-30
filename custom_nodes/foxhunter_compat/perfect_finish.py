@@ -1,7 +1,7 @@
 """FoxHunter 04: process an already closed 24 fps AV cycle, never its endpoints alone."""
 
 
-def _upscale_loop(images, vae, upscale):
+def _upscale_loop(images, vae, upscale, refine=None):
     """Overlapping native H3 windows. Keep the playback seam inside a window.
 
     A source period need not divide 17 (e.g. 120 frames). Never change that
@@ -16,7 +16,10 @@ def _upscale_loop(images, vae, upscale):
     block = 17
     overlap = block
     fade = torch.arange(1, overlap + 1, dtype=torch.float32) / (overlap + 1)
-    result = torch.zeros((n, h * 2, w * 2, 3), dtype=torch.float32, device="cpu")
+    # Stage the small latents on CPU. Swapping VAEs / LBH / the diffusion
+    # model in and out for every window costs more than the entire decode.
+    windows = []
+    encoded = []
     pos = 0
     while pos < n:
         remaining = n - pos
@@ -25,11 +28,24 @@ def _upscale_loop(images, vae, upscale):
         start = pos - 2 * block
         kept = hop + overlap
         length = ((kept + block - 1) // block + 2) * block + 5
+        windows.append((start - block, length, kept))
         idx = torch.arange(start - block, start - block + length) % n
-        encoded = vae.encode(images.index_select(0, idx))
-        high = upscale(encoded, w * 2, h * 2)
+        encoded.append(vae.encode(images.index_select(0, idx)).cpu())
+        pos += hop
+    highs = []
+    for video in encoded:
+        high = upscale(video, w * 2, h * 2).cpu()
         if not torch.isfinite(high).all():
             raise ValueError("FoxHunter 04: non-finite LBH 3D latent.")
+        highs.append(high)
+    del encoded
+    if refine is not None:
+        highs = refine(highs, [(offset, length) for offset, length, _ in windows])
+        if len(highs) != len(windows):
+            raise ValueError("FoxHunter 04: missing a detail window.")
+    result = torch.zeros((n, h * 2, w * 2, 3), dtype=torch.float32, device="cpu")
+    for high, (origin, length, kept) in zip(highs, windows):
+        start = origin + block
         decoded = vae.decode(high)
         if decoded.ndim == 5 and decoded.shape[0] == 1:
             decoded = decoded[0]
@@ -47,12 +63,11 @@ def _upscale_loop(images, vae, upscale):
             part = slice(offset, offset + size)
             result[dst:dst + size].addcmul_(frames[part], weights[part, None, None, None])
             offset += size
-        del frames, decoded, high, encoded
-        pos += hop
+        del frames, decoded
     return result.clamp_(0, 1)
 
 
-def _lbh_x2(images, vae):
+def _lbh_x2(images, vae, refine=None):
     import comfy.model_management as mm
     from comfy.utils import ProgressBar
     from comfy_extras.nodes_hunyuan import LatentUpscaleModelLoader
@@ -69,7 +84,7 @@ def _lbh_x2(images, vae):
         progress.update(1)
         return high
 
-    return _upscale_loop(images, vae, upscale)
+    return _upscale_loop(images, vae, upscale, refine)
 
 
 def _double_fps(images, interpolate):
@@ -153,9 +168,16 @@ class FoxHunterPerfectFinish:
             "images": ("IMAGE",), "audio": ("AUDIO",), "vae": ("VAE",),
             "upscale": ("BOOLEAN", {"default": True, "tooltip": "LBH 3D ×2・循環処理。音声は再生成しません。"}),
             "rife": ("BOOLEAN", {"default": False, "tooltip": "最後→先頭も含めて24→48fpsに補間。"}),
+        }, "optional": {
+            "audio_vae": ("VAE",), "noise": ("NOISE",), "guider": ("GUIDER",),
+            "sampler": ("SAMPLER",), "sigmas": ("SIGMAS",),
+            # Old 04 graphs do not have a guider or schedule. Opt in only
+            # in the new generated graph, not on loading an old saved graph.
+            "refine": ("BOOLEAN", {"default": False, "tooltip": "拡大ON時、元絵を再参照し映像だけを低ノイズで再描画。"}),
         }}
 
-    def finish(self, images, audio, vae, upscale=True, rife=False):
+    def finish(self, images, audio, vae, upscale=True, rife=False, audio_vae=None,
+               noise=None, guider=None, sampler=None, sigmas=None, refine=False):
         import torch
 
         if images.ndim != 4 or images.shape[-1] != 3 or len(images) < 17:
@@ -172,7 +194,17 @@ class FoxHunterPerfectFinish:
             wave = torch.cat((wave, wave[..., :1]), dim=-1)
         wave = wave[..., :samples]
         images = images.detach().to(device="cpu", dtype=torch.float32)
-        if upscale:
+        if upscale and refine:
+            from functools import partial
+            from .perfect_detail import refine_windows
+
+            if rate != 32000 or wave.shape[1] != 2 or any(
+                    value is None for value in (audio_vae, noise, guider, sampler, sigmas)):
+                raise ValueError("04: refine requires the new 04 graph and native 32 kHz stereo audio.")
+            detail = partial(refine_windows, wave=wave, audio_vae=audio_vae,
+                             noise=noise, guider=guider, sampler=sampler, sigmas=sigmas)
+            images = _lbh_x2(images, vae, detail)
+        elif upscale:
             images = _lbh_x2(images, vae)
         if rife:
             images = _rife_x2(images)

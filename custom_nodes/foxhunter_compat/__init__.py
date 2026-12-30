@@ -10,6 +10,7 @@ from .loop_finish import FoxHunterLoopFinish
 from .perfect_loop import FoxHunterLoopMethod, FoxHunterLoopPlan, FoxHunterPerfectSelect
 from .perfect_bridge import FoxHunterAVBridge, FoxHunterBridgeFinish
 from .perfect_finish import FoxHunterPerfectFinish
+from .perfect_reference import FoxHunterPerfectReference
 from .refine import FoxHunterRefineSigmas, FoxHunterUpscaleChoice, FoxHunterUpscale
 from .swap import FoxHunterSwapClip, FoxHunterSwapPrompt
 
@@ -70,6 +71,7 @@ NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
                        "FoxHunterAVBridge": FoxHunterAVBridge,
                        "FoxHunterBridgeFinish": FoxHunterBridgeFinish,
                        "FoxHunterPerfectFinish": FoxHunterPerfectFinish,
+                       "FoxHunterPerfectReference": FoxHunterPerfectReference,
                        "FoxHunterRefineSigmas": FoxHunterRefineSigmas,
                        "FoxHunterUpscaleChoice": FoxHunterUpscaleChoice,
                        "FoxHunterUpscale": FoxHunterUpscale,

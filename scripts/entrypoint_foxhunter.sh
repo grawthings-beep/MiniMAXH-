@@ -54,7 +54,8 @@ if [[ "${MODE}" == anime ]]; then
 fi
 if [[ "${MODE}" == base || "${MODE}" == all ]]; then
   test -s "${COMFYUI_ROOT}/custom_nodes/ComfyUI-MiniMaxH3-Loop/__init__.py"
-  for part in perfect_bridge perfect_finish perfect_loop; do
+  test -s "${COMFYUI_ROOT}/custom_nodes/ComfyUI-MiniMaxH3Mod/__init__.py"
+  for part in perfect_bridge perfect_finish perfect_loop perfect_reference perfect_detail; do
     test -s "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/${part}.py"
   done
 fi
@@ -69,7 +70,8 @@ install_workflows() {
     python "${ROOT}/scripts/foxhunter_profiles.py" "${SEED_ARGS[@]}" \
       "${ready_args[@]}" --seed-workflow "${WF_DIR}/00_FoxFur_Seed_Hunter_v3.json"
     python "${ROOT}/scripts/build_foxhunter_extend.py" --model "${CHECKPOINT}" --output-dir "${WF_DIR}"
-    python "${ROOT}/scripts/build_foxhunter_perfect.py" --model "${CHECKPOINT}" --output-dir "${WF_DIR}"
+    python "${ROOT}/scripts/build_foxhunter_perfect.py" --model "${CHECKPOINT}" --output-dir "${WF_DIR}" \
+      --extra-loras "${EXTRA_LORAS}" "${ready_args[@]}"
   fi
   if [[ "${MODE}" == swap || "${MODE}" == all ]]; then
     python "${ROOT}/scripts/build_foxhunter_swap.py" --output-dir "${WF_DIR}" --models "${MODEL_DIR}" "${ready_args[@]}"
