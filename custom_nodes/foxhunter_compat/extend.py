@@ -30,9 +30,11 @@ def run(args, *, cwd=None, timeout=None):
 
 
 def probe(path):
+    # -show_streams already includes rotation side data. FFprobe 4.x in
+    # community-cu128 rejects an explicit "stream_side_data" section.
     data = json.loads(run([
         "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_streams",
-        "-show_entries", "stream:stream_side_data:format_tags=description",
+        "-show_entries", "format_tags=description",
         "-show_data_hash", "sha256", "-of", "json", str(path)
     ]))
     video = next((s for s in data["streams"] if s["codec_type"] == "video"), None)

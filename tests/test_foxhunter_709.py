@@ -13,13 +13,25 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes"))
 from foxhunter_compat.extend import (
     ENCODE, FF, FPS, RATE, SPF, _check_join_color, _video_encoding, inspect_source,
-    join, read_video, run,
+    join, probe, read_video, run,
 )
 
 TAGS = dict(color_space="bt709", color_range="tv", color_primaries="bt709", color_transfer="bt709")
 
 
 class ColorPolicy(unittest.TestCase):
+    def test_community_probe_retains_rotation_and_reference(self):
+        video = {"codec_type": "video", "side_data_list": [{"rotation": 90}]}
+        tags = {"description": "FoxHunter01 anchor_end=175"}
+        data = {"streams": [video], "format": {"tags": tags}}
+        with patch("foxhunter_compat.extend.run", return_value=json.dumps(data)) as call:
+            stream, _ = probe("source.mov")
+        args = call.call_args.args[0]
+        self.assertIn("-show_streams", args)
+        self.assertEqual(args[args.index("-show_entries")+1], "format_tags=description")
+        self.assertEqual(stream["side_data_list"][0]["rotation"], 90)
+        self.assertEqual(stream["fox_anchor_end"], 175)
+
     def test_other_matrices_full_range_and_partial_tags(self):
         with patch("foxhunter_compat.extend.run") as probe:
             for stream in ({}, dict(TAGS, color_range="pc"), dict(TAGS, color_space="smpte170m")):
