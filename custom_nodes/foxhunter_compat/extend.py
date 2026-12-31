@@ -92,14 +92,18 @@ def inspect_source(path, requested):
     return Source(path, before, width, height, frames, n, a is not None, offset, v)
 
 
-def read_video(src, width, height, *, count, end):
+def read_video(src, width, height, *, count, end, match_rgb=False):
     # Seek on a whole second of the 24 Hz output grid. Only N scaled frames
     # cross the pipe; even an hour-long movie does not become a tensor.
     start, skip = divmod(end - count, FPS)
     # trim preserves timestamps. Without rebasing, FFmpeg may fill the initial
     # gap by repeating the first retained frame and discard the real ending.
+    # Compare with the decoder's full RGB values, not swscale's fast
+    # subsampled conversion (which can bias the reference by ~2 codes).
+    # Keep the original sampling path for generation and legacy comparisons.
+    flags = "bicubic+accurate_rnd+full_chroma_int" if match_rgb else "bicubic"
     vf = (f"fps={FPS},trim=start_frame={skip},setpts=PTS-STARTPTS,"
-          f"scale={width}:{height}:flags=bicubic")
+          f"scale={width}:{height}:flags={flags}")
     raw = run(FF + ["-ss", str(start), "-i", str(src.path), "-map", "0:v:0", "-vf", vf,
                     "-frames:v", str(count), "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
     if len(raw) != count * height * width * 3:
@@ -133,13 +137,14 @@ def prepare_seam(src, frames, mode, color_match=True, color_reference="FIRST"):
     from .seam import analyze, midpoint, rgb
     h, w = frames.shape[1:3]
     scale = min(1, 384/max(w, h))
+    match_rgb = color_match and color_reference != "PULSE" and src.overlap >= 5
     old = read_video(src, max(2, round(w*scale)), max(2, round(h*scale)),
-                     count=src.overlap, end=src.frames)
+                     count=src.overlap, end=src.frames, match_rgb=match_rgb)
     anchor = None
     end = _anchor_end(src)
     if color_match and color_reference == "FIRST" and end < src.frames and src.overlap >= 5:
         try:
-            anchor = read_video(src, old.shape[2], old.shape[1], count=5, end=end)
+            anchor = read_video(src, old.shape[2], old.shape[1], count=5, end=end, match_rgb=True)
         except RuntimeError:
             print("[FoxHunter] original reference unavailable; using local pairs")
     # Never swap an upscaled source's last shots for a low-res reconstruction.
@@ -149,13 +154,15 @@ def prepare_seam(src, frames, mode, color_match=True, color_reference="FIRST"):
     first = None
     if plan.bridge:
         end = src.frames - src.overlap + plan.cut
-        left = read_video(src, w, h, count=1, end=end)[0]
+        left = read_video(src, w, h, count=1, end=end, match_rgb=match_rgb)[0]
         original = plan.correct(rgb(frames[plan.cut]), 0)
         right = plan.correct(rgb(frames[plan.cut + 1]), 1)
         first = midpoint(left, original, right)
         plan.bridge = first is not original
     grade = (f"entry_matrix={plan.transforms[src.overlap-plan.cut].astype(float).round(3).tolist()}"
              if plan.transforms is not None else f"rgb={plan.color.tolist()}")
+    if plan.tones is not None:
+        grade = f"tone_rgb@32,128,224={plan.tones[-1, [32, 128, 224]].astype(float).round(2).tolist()}"
     print(f"[FoxHunter] seam={mode} cut={plan.cut}/{src.overlap} "
           f"offset={plan.offset.round(2).tolist()} {grade} "
           f"interpolated={int(plan.bridge)} color={plan.color_status}")
@@ -475,7 +482,7 @@ class FoxHunterAppendVideo:
                              "samples": ("LATENT",), "save_handoff": ("BOOLEAN", {"default": True}),
                              "check_join": ("BOOLEAN", {"default": False}),
                              "color_match": ("BOOLEAN", {"default": True,
-                                              "tooltip": "ON: 色基準を使用。OFF: 従来の1枚補正。"}),
+                                              "tooltip": "ON: 暗部・中間調・明部の差を自動検証。OFF: 従来の1枚補正。"}),
                              "repair_audio": ("BOOLEAN", {"default": True,
                                                "tooltip": "境界の短い無音を前後の静かな音で補う。尺は固定。"}),
                              "color_reference": (["FIRST", "LOCAL", "PULSE"], {"default": "FIRST",

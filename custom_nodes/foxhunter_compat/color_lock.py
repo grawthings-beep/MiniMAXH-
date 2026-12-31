@@ -3,6 +3,7 @@ import cv2
 import numpy as np
 
 from .color_fit import fit_color, sample_colors
+from .tone_curve import fit_tones
 
 IDENTITY = np.eye(3, 4, dtype=np.float32)
 
@@ -119,7 +120,10 @@ def lock_grade(plan, old, new, frames, anchor):
     entry, pairs = _entry(old, new[n:], overlap)
     pull = _reference_pull(anchor, old)
     weights, plan.reset_anchor = _weights(frames[n:])
-    if entry is None and overlap is None and pull is None:
+    plan.tones = fit_tones(pairs, entry)
+    if plan.tones is not None:
+        plan.tone_weights = weights
+    elif entry is None and overlap is None and pull is None:
         return  # original short pulse path, or a deliberate no-op
     # A single RGB transform per frame. Keep memory independent of resolution.
     transforms = np.tile(IDENTITY, (len(frames)-plan.cut, 1, 1))
@@ -129,7 +133,9 @@ def lock_grade(plan, old, new, frames, anchor):
         else:
             transforms[:retained, :, 3] = plan.color_curve[:retained]
     active = transforms[retained:]
-    if entry is not None:
+    # The tone LUT replaces the entry matrix and short pulse, never stacks
+    # with them. Retained guide frames and the delayed FIRST pull stay separate.
+    if plan.tones is None and entry is not None:
         active[:] = entry
         # Correct only the short residual pulse on top of the persistent fit.
         for i, p in enumerate(pairs[:4]):
@@ -137,7 +143,7 @@ def lock_grade(plan, old, new, frames, anchor):
                 delta, _ = _evidence(p, entry)
                 if np.max(abs(delta)) <= 7:
                     active[i, :, 3] += delta * (1 - (i / 4)**2)
-    elif overlap is None:
+    elif plan.tones is None and overlap is None:
         active[:plan.fade, :, 3] = plan.color_curve[retained:]
     if pull is not None:
         ramp = np.minimum(np.arange(len(active), dtype=np.float32)/24, 1.)
@@ -145,7 +151,8 @@ def lock_grade(plan, old, new, frames, anchor):
     active[:] = IDENTITY + weights[:, None, None] * (active - IDENTITY)
     plan.transforms = transforms
     plan.color_status = ("重複%d枚" % n if overlap is not None else "重複補正なし")
-    plan.color_status += (" / 新規照合" if entry is not None and entry is not overlap
+    plan.color_status += (" / 階調補正" if plan.tones is not None
+                          else " / 新規照合" if entry is not None and entry is not overlap
                           else " / 維持" if entry is not None else " / 持続なし")
     if pull is not None:
         plan.color_status += " / 初回基準"

@@ -81,6 +81,8 @@ class Plan:
     bridge: bool = False
     color_curve: np.ndarray | None = None
     transforms: np.ndarray | None = None
+    tones: np.ndarray | None = None
+    tone_weights: np.ndarray | None = None
     reset_anchor: bool = False
     color_status: str = "補正なし"
 
@@ -91,6 +93,12 @@ class Plan:
             frame = move(frame, self.offset * weight)
             color = self.color * weight
         if self.transforms is not None and index < len(self.transforms):
+            if self.tones is not None:
+                from .tone_curve import apply_tone
+                entry = index - (len(self.transforms) - len(self.tone_weights))
+                if entry >= 0 and self.tone_weights[entry] > 0:
+                    lut = self.tones[min(entry, len(self.tones) - 1)]
+                    frame = apply_tone(frame, lut * self.tone_weights[entry])
             return cv2.transform(frame, self.transforms[index])
         if self.color_curve is not None and index < len(self.color_curve):
             color = self.color_curve[index]
