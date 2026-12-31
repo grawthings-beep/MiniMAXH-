@@ -8,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from build_foxhunter_extend import build  # noqa: E402
+from foxhunter_checkpoints import CHECKPOINTS  # noqa: E402
 
 
 class FoxHunterExtendTests(unittest.TestCase):
@@ -46,7 +47,7 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.source(10, "references"), (3, 0))
         self.assertEqual(self.nodes[15]["type"], "FoxHunterVideoTail")
         self.assertEqual(self.nodes[15]["widgets_values"], [22, 0.65, "MASK_39", "MP4", "AUTO"])
-        self.assertEqual(self.w["revision"], 8)
+        self.assertEqual(self.w["revision"], 9)
         self.assertIn("階調補正", self.nodes[53]["widgets_values"][0])
         self.assertEqual(self.nodes[52]["widgets_values"], ["AUTO", True, True, True, True, "FIRST"])
         self.assertEqual(self.source(66, "source"), (52, 0))
@@ -79,6 +80,39 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.source(26, "values.b"), (15, 3))
         self.assertFalse(any(n["type"] in ("ImageBatch", "GetVideoComponents", "AudioConcat")
                              for n in self.nodes.values()))
+
+    def test_optional_voice_matches_00_without_forcing_guide_or_output_audio(self):
+        seed = json.loads((ROOT / "workflows/foxhunter_seed_hunter_v3.json").read_text(encoding="utf-8"))
+
+        def voice_routes(graph):
+            nodes = {node["id"]: node for node in graph["nodes"]}
+            routes = []
+            for _, src, slot, dst, port, typ in graph["links"]:
+                if nodes[src]["type"] != "MiniMaxH3ReferenceSplitter" or typ != "AUDIO":
+                    continue
+                name = nodes[src]["outputs"][slot]["name"]
+                target = nodes[dst]["type"]
+                if name.startswith("audio_") and target in ("H3PromptReferenceInputs", "MiniMaxH3ReferenceToVideo"):
+                    routes.append((slot, name, target, nodes[dst]["inputs"][port]["name"]))
+            return sorted(routes)
+
+        expected = voice_routes(seed)
+        self.assertEqual(len(expected), 6)
+        for model in CHECKPOINTS:
+            with self.subTest(model=model):
+                self.assertEqual(voice_routes(build(model)), expected)
+        self.assertEqual(self.source(6, "references"), (17, 0))
+        self.assertEqual(self.source(17, "pictures.<Picture 1>"), (16, 0))
+        self.assertEqual(self.source(17, "pictures.<Picture 2>"), (10, 0))
+        self.assertEqual(self.source(36, "audio_vae"), (23, 0))
+        self.assertNotIn("<Audio ", self.nodes[6]["widgets_values"][0])
+        self.assertIn("<Audio 1>", self.nodes[8]["widgets_values"][0])
+        for slot in range(12, 18):
+            outputs = self.nodes[10]["outputs"][slot]["links"]
+            self.assertEqual(sorted(self.links[i][3] for i in outputs), [] if slot < 15 else [17, 36])
+        for stage in (37, 57):
+            self.assertEqual(self.source(stage, "audio"), (15, 2))
+        self.assertEqual(self.source(52, "audio"), (43, 0))
 
     def test_lazy_upscale_and_high_resolution_guide(self):
         self.assertEqual(self.nodes[54]["widgets_values"], [True, 1.6])

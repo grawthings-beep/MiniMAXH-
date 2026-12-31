@@ -101,13 +101,19 @@ def build(model=DEFAULT_MODEL):
         "重複分は自動除去、音は20msクロスフェード。次回は完成MP4を左上に入れ直します。\n"
         "右端 08 の seam_mode で継ぎ目補正を切り替えます（既定 AUTO）。"
         "check_join ONなら完成版と短い接続プレビューを表示します。"])
-    column("02   /   任意の元絵と尺", 620, "#287962")
-    add(3, "MiniMaxH3MediaLoader", "④ キャラ元絵だけ  ·  動画は入れない", 570,
+    column("02   /   元絵・声質参照（任意）と尺", 680, "#287962")
+    add(3, "MiniMaxH3MediaLoader", "④ 元絵 1枚 / 声質参照 WAV・MP3  ·  動画は①へ", 720,
         ["[]", None, None, ""], ["references:H3_REFS"])
-    add(8, "MarkdownNote", "A / B   比較方法", 200, [
-        "### A：空または画像 OFF ／ B：元絵を1枚追加して ON\n"
-        "④の最初の画像欄に元絵を1枚。本文の Picture 1 は自動ガイド、Picture 2 が④の元絵。\n\n"
-        "元絵は開始位置を上書きしません。比較時は動画・Seed・本文・引継ぎ枚数を固定。"])
+    add(8, "MarkdownNote", "④の使い方  ·  画像だけ / 声だけ / 両方 / 空でもOK", 350, [
+        "### 元絵の比較：A 画像 OFF ／ B 元絵1枚 ON\n"
+        "本文の `<Picture 1>` は動画の自動ガイド、`<Picture 2>` が④の元絵。"
+        "元絵は開始位置を上書きしません。比較時は他の条件を固定。\n\n"
+        "### 声質参照：00で使った声の見本を④に追加して ON\n"
+        "有効な音声順に `<Audio 1>` ～ `<Audio 3>`。画像なしでも1から。"
+        "前の動画の音は①から引き継ぎます。見本をそのまま再生する機能ではありません。\n\n"
+        "**セリフ例**：右の [Shot 1] 内に追記し、overall_soundscape の `No speech.` を削除。\n\n"
+        "`She (S1) speaks in the voice of <Audio 1>. <d>[Japanese] おかえり。</d>`\n\n"
+        "声を参照しないときは音声を OFF にし、本文から音声タグも外します。"])
     add(4, "INTConstant", "追加したい秒数の目安  ·  4〜12秒", 82, [5], ["value:INT"])
     add(5, "RandomNoise", "比較用 Seed  ·  fixed のまま", 108, [42, "fixed"], ["NOISE"])
 
@@ -121,8 +127,8 @@ def build(model=DEFAULT_MODEL):
     add(9, "PreviewImage", "つなぎ位置の確認  ·  ガイド最終画", 480, [], inputs=["images:IMAGE"])
     wire(12, 9, "images")
 
-    column("04   /   画像と生成サイズ", 422, "#405876")
-    add(10, "MiniMaxH3ReferenceSplitter", "任意のキャラ元絵を取り出す", 450, [],
+    column("04   /   参照素材と生成サイズ", 422, "#405876")
+    add(10, "MiniMaxH3ReferenceSplitter", "元絵と声の見本を取り出す", 450, [],
         [f"{name}_{i}:{typ}" for name, count, typ in
          [("picture", 9, "IMAGE"), ("video", 3, "IMAGE"), ("video_audio", 3, "AUDIO"),
           ("audio", 3, "AUDIO")] for i in range(1, count+1)], ["references:H3_REFS"])
@@ -133,8 +139,13 @@ def build(model=DEFAULT_MODEL):
     calc(26, "生成枚数（重複込み）", "5 + 17 * round((24 * min(12,max(4,a)) + b - 5) / 17)", 4, (15, 3))
     add(16, "ImageFromBatch", "Picture 1  ·  ガイド先頭", 115, [0, 1], ["IMAGE"], ["image:IMAGE"])
     wire((15, 1), 16, "image")
-    add(17, "H3PromptReferenceInputs", "IDE と生成側で画像順を統一", 145, [],
-        ["references:H3_PROMPT_REFERENCES"], ["pictures.<Picture 1>:IMAGE", "pictures.<Picture 2>:IMAGE"])
+    # Only standalone audio, never video_audio_N or the previous clip's guide.
+    # Both consumers skip empty slots. Pictures and audios have independent ordinals.
+    voices = [(slot, f"audios.<Audio {i}>", f"ref_audios.ref_audio_{i-1}")
+              for i, slot in enumerate((15, 16, 17), 1)]
+    add(17, "H3PromptReferenceInputs", "IDE と生成側で画像・音声の順を統一", 220, [],
+        ["references:H3_PROMPT_REFERENCES"], ["pictures.<Picture 1>:IMAGE", "pictures.<Picture 2>:IMAGE",
+                                              *[name + ":AUDIO" for _, name, _ in voices]])
     wire(16, 17, "pictures.<Picture 1>")
     wire(10, 17, "pictures.<Picture 2>")
     wire(17, 6, "references")
@@ -151,10 +162,14 @@ def build(model=DEFAULT_MODEL):
     add(22, "VAELoader", "Video VAE", 92, ["minimax_h3_video_vae_int8_convrot.safetensors"], ["VAE"])
     add(23, "VAELoader", "Audio VAE", 92, ["minimax_h3_audio_vae_fp32.safetensors"], ["VAE"])
     column("06   /   続きの生成  ·  1段目", 422, "#674e82")
-    add(36, "MiniMaxH3ReferenceToVideo", "1＝ガイド先頭  /  2＝元絵（任意）", 390,
+    add(36, "MiniMaxH3ReferenceToVideo", "ガイド先頭 ＋ 任意の元絵・声質参照", 480,
         ["", 512, 896, 124, "match"], ["positive:CONDITIONING", "LATENT"],
         ["clip:CLIP", "vae:VAE", "audio_vae:VAE", "ref_images.ref_image_0:IMAGE",
-         "ref_images.ref_image_1:IMAGE", "@prompt:STRING", "@width:INT", "@height:INT", "@length:INT"])
+         "ref_images.ref_image_1:IMAGE", *[name + ":AUDIO" for _, _, name in voices],
+         "@prompt:STRING", "@width:INT", "@height:INT", "@length:INT"])
+    for slot, ide_name, model_name in voices:
+        wire((10, slot), 17, ide_name)
+        wire((10, slot), 36, model_name)
     for source, name in [(21, "clip"), (22, "vae"), (23, "audio_vae"), (16, "ref_images.ref_image_0"),
                          (10, "ref_images.ref_image_1"), (6, "prompt"), (11, "width"),
                          ((11, 1), "height"), ((26, 1), "length")]:
@@ -244,7 +259,7 @@ def build(model=DEFAULT_MODEL):
     wire(43, 52, "audio")
     add(66, "PreviewAny", "接続検査  ·  局所色・動き・音", 570, [], ["STRING"], ["source:STRING"])
     wire(52, 66, "source")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=8, version=0.4,
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=9, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

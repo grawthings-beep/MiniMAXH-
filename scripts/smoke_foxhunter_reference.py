@@ -1,4 +1,4 @@
-"""CPU-only 04 native image → real RefMod → native guide / H3 layout check."""
+"""CPU-only image and voice references → real RefMod → native guide / H3 layout."""
 import asyncio
 from pathlib import Path
 import sys
@@ -43,6 +43,28 @@ def main():
     assert len(combined[0][1]["minimax_refs"]) == 2
     assert apply_reference(auto, 1., 0) is auto
     print("[foxhunter] 00/01 auto RefMod: guide and optional still remain distinct")
+
+    # 01: exercise the native reference node with the splitter's empty slots.
+    # Distinct synthetic VAE lengths expose any swap of voice and guide audio.
+    audio_vae = SimpleNamespace(encode=lambda x: torch.zeros(1, 32, 2, x.shape[1] // 800))
+    voice = {"waveform": torch.zeros(1, 2, 32000), "sample_rate": 32000}
+    tail = {"waveform": torch.zeros(1, 2, 8000), "sample_rate": 32000}
+    for still in (None, image):
+        for count in (0, 1, 3):
+            positive, latent = MiniMaxH3ReferenceToVideo.execute(
+                clip, "test", 64, 128, 90, vae=vae, audio_vae=audio_vae,
+                ref_images={"ref_image_0": image, "ref_image_1": still},
+                ref_audios={f"ref_audio_{i}": voice if i < count else None for i in range(3)})
+            positive = apply_reference(positive, 1., 1)
+            data = MiniMaxH3AddGuide.execute(
+                positive, latent, 0, audio_vae=audio_vae, audio=tail)[0][0][1]
+            refs = data["minimax_refs"]
+            assert sum(bool(b.get("refmod")) for b in refs) == int(still is not None)
+            layout = PackedLayout(8, 27, 8, 4, 150, data["minimax_keyframes"], refs)
+            assert [b - a for a, b, kind in layout.segments if kind == "ref_audio"] == [80] * count
+            assert [b - a for a, b, kind in layout.segments if kind == "cond_audio"] == [20]
+    print("[foxhunter] 01 voice references: 0/1/3 voices with/without still, separate guide audio OK")
+
     node = FoxHunterPerfectReference()
     assert node.apply(original, False, 1.0)[0] is original
     full, = node.apply(original, True, 1.0)
