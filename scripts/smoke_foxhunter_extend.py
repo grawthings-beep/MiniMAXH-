@@ -44,7 +44,7 @@ try:
               "inputs": {"source": ["2", 0], "images": ["3", 1], "audio": ["3", 2],
                          "samples": ["18", 0], "save_handoff": False,
                          "seam_mode": "STRONG", "check_join": True,
-                         "color_match": True, "repair_audio": True}},
+                         "color_match": True, "repair_audio": True, "color_reference": "FIRST"}},
         "19": {"class_type": "PreviewAny", "inputs": {"source": ["4", 0]}},
         "8": {"class_type": "FoxHunterVideoTail",
               "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.6,
@@ -86,6 +86,8 @@ try:
     assert preview["type"] == "temp" and preview["filename"].endswith(".mp4")
     assert "音声段差" in record["outputs"]["19"]["text"][0]
     assert "1段目 96×64" in record["outputs"]["19"]["text"][0]
+    assert "局所色" in record["outputs"]["19"]["text"][0]
+    assert "次の色基準" in record["outputs"]["19"]["text"][0]
     path = ROOT / "output" / "FoxHunter" / Path(saved["filename"]).name
     assert path.name.startswith("Extend_") and path.suffix == ".mp4"
     count = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
@@ -94,6 +96,9 @@ try:
     comment = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format_tags=comment",
                                        "-of", "default=nw=1:nk=1", str(path)], text=True)
     assert comment.strip() == "FoxHunter01 base=96x64"
+    ref = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format_tags=description",
+                                  "-of", "default=nw=1:nk=1", str(path)], text=True)
+    assert ref.strip().startswith("FoxHunter01 anchor_end=")
     path.unlink()
     print("[foxhunter] CPU LoadVideo -> tail -> lazy LBH gate -> join: 538 frames verified")
     path39 = path.parent / Path(record["outputs"]["9"]["images"][0]["filename"]).name

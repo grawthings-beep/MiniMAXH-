@@ -224,24 +224,27 @@ def build(model=DEFAULT_MODEL):
         wire(62, key, "samples")
         wire(vae, key, "vae")
     column("08   /   継ぎ目補正と完成動画", 540, "#287962")
-    add(53, "MarkdownNote", "継ぎ目の設定  ·  CPU処理", 340, [
+    add(53, "MarkdownNote", "継ぎ目の設定  ·  CPU処理", 474, [
         "### seam_mode\n"
         "**AUTO**：重複区間を比較。必要に応じて接続位置・位置ずれ・色を補正。\n\n"
         "**STRONG**：大きく跳ねる場合は境界の1枚の補間も試す。\n\n"
         "**OFF**：元動画を最後まで使用。位置・色・音切れ補正を停止。\n\n"
-        "**color_match**：複数フレームの色調を照合し、補正を徐々に解除。OFFは従来の1枚補正。\n\n"
+        "**color_match ON**：重複区間と新規部分を別々に照合。OFFは旧1枚補正。\n\n"
+        "**color_reference**：FIRST＝初回＋直前（推奨）。LOCAL＝直前だけ。PULSE＝旧8/12枚補正。"
+        "初回基準は連結済みMP4から自動取得。違う構図では初回の色を強制しません。\n\n"
+        "**check_join**：切替直後・8枚後・24枚後を領域別に検査。— は追跡や判定が困難な箇所です。\n\n"
         "**repair_audio**：境界の短い無音だけを周辺の静かな音で補います。\n\n"
         "映像の一致度が低い場合は補正を見送ります。尺はどのモードでも同じ。"])
-    add(52, "FoxHunterAppendVideo", "完成MP4 ＋ 継ぎ目プレビュー  ·  24 fps", 1020,
-        ["AUTO", True, True, True, True], ["report:STRING"],
+    add(52, "FoxHunterAppendVideo", "完成MP4 ＋ 継ぎ目プレビュー  ·  24 fps", 1072,
+        ["AUTO", True, True, True, True, "FIRST"], ["report:STRING"],
         inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO", "samples:LATENT"])
     wire(62, 52, "samples")
     wire(15, 52, "source")
     wire(42, 52, "images")
     wire(43, 52, "audio")
-    add(66, "PreviewAny", "接続検査  ·  映像の切替と新しい動き・音", 340, [], ["STRING"], ["source:STRING"])
+    add(66, "PreviewAny", "接続検査  ·  局所色・動き・音", 570, [], ["STRING"], ["source:STRING"])
     wire(52, 66, "source")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=6, version=0.4,
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=7, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

@@ -12,10 +12,59 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes"))
 from foxhunter_compat.extend import FF, FPS, RATE, SPF, probe, run
-from foxhunter_compat.join_quality import _audio, _picture, inspect_join
+from foxhunter_compat.join_quality import _audio, _local_color, _picture, _tracked, inspect_join
 
 
 class JoinSignals(unittest.TestCase):
+    def test_tracking_distinguishes_motion_from_a_color_shift(self):
+        ref = np.random.default_rng(14).integers(35, 210, (96, 128, 3), np.uint8)
+        shifted = np.roll(ref, 3, axis=1)
+        shifted[:, :, 2] += 10
+        delta, valid = _tracked(ref, shifted)
+        self.assertGreater(valid.mean(), .6)
+        np.testing.assert_allclose(np.median(delta[valid], axis=0), [0, 0, 10], atol=1)
+        self.assertIsNone(_tracked(np.zeros_like(ref), shifted))
+
+    def test_opposite_local_casts_at_constant_global_rgb(self):
+        frames = np.full((31, 72, 96, 3), 220, np.uint8)
+        frames[:, 12:36, 24:72] = [190, 145, 115]
+        frames[:, 36:60, 24:72] = [42, 42, 42]
+        frames[6:, 12:36, 24:72, 0] += 16
+        frames[6:, 36:60, 24:72, 0] -= 16
+        self.assertIn("色差 0.0", _picture(frames, 6, []))
+        flags = []
+        report = _local_color(frames, 6, flags)
+        self.assertIn("局所色の急変", flags)
+        self.assertIn("局所色（推定", report)
+        self.assertIn("+0f 顔/肌 R+16・衣服/影 R-16", report)
+        self.assertIn("背景/外周 R+0・中間調 R+16・ハイライト R+0", report)
+
+    def test_small_opposite_tiles_drift_during_and_after_fade(self):
+        frames = np.full((31, 72, 96, 3), 120, np.uint8)
+        for step in range(25):
+            cast = min(step * 2, 16) if step < 24 else 24
+            frames[6 + step, 12:24, 16:32, 2] += cast
+            frames[6 + step, 12:24, 64:80, 2] -= cast
+        flags = []
+        report = _local_color(frames, 6, flags)
+        self.assertEqual(flags, ["色の戻り・ドリフト（+8f）", "色の戻り・ドリフト（+24f）"])
+        self.assertRegex(report, r"\+8f .*中間調 R\+0.*タイル B[+-]16")
+        self.assertRegex(report, r"\+24f .*タイル B[+-]24")
+
+    def test_motion_lighting_ramp_and_short_clip(self):
+        ref = np.full((72, 96, 3), 130, np.uint8)
+        ref[10:58, :24] = [56, 73, 88]
+        flags = []
+        _local_color(np.stack([np.roll(ref, 4 * i, 1) for i in range(31)]), 6, flags)
+        texture = np.random.default_rng(42).integers(0, 256, ref.shape, np.uint8)
+        motion = _local_color(np.stack([np.roll(texture, i, 1) for i in range(31)]), 6, flags)
+        self.assertIn("+24f 判定外（動き/領域不足）", motion)
+        _local_color(np.stack([ref + i for i in range(31)]), 6, flags)
+        short = _local_color(np.stack([ref] * 7), 6, flags)
+        self.assertIn("+8f 判定外（短尺）", short)
+        self.assertIn("+24f 判定外（短尺）", short)
+        self.assertEqual(flags, [])
+
     def test_direction_speed_color_and_short_source(self):
         pixels = np.random.default_rng(42).integers(0, 256, (64, 96, 3), np.uint8)
         movie = np.stack([np.roll(pixels, i, 1) for i in range(10)])
@@ -67,6 +116,27 @@ class JoinSignals(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
 class EncodedJoin(unittest.TestCase):
+    def test_exact_second_includes_last_sample_and_preview_retains_709(self):
+        tags = dict(color_space="bt709", color_range="tv",
+                    color_primaries="bt709", color_transfer="bt709")
+        src = SimpleNamespace(width=96, height=64, frames=2 * FPS, overlap=39, stream=tags)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+                sys.modules, {"folder_paths": SimpleNamespace(get_temp_directory=lambda: tmp)}):
+            movie = Path(tmp) / "tagged.mp4"
+            # Opposite red shifts in the two halves begin exactly at +24f.
+            vf = ("color=gray:s=96x64:r=24:d=4,"
+                  "drawbox=x=0:w=48:t=fill:color=0xA08080:enable='gte(n,72)',"
+                  "drawbox=x=48:w=48:t=fill:color=0x608080:enable='gte(n,72)',"
+                  "setparams=range=limited:colorspace=bt709:color_primaries=bt709:color_trc=bt709")
+            run(FF + ["-f", "lavfi", "-i", vf, "-f", "lavfi", "-i", "anullsrc=r=48000:d=4",
+                      "-c:v", "libx264", "-bf", "0", "-c:a", "aac", str(movie)])
+            report, preview = inspect_join(movie, src)
+            self.assertIn("色の戻り・ドリフト（+24f）", report)
+            self.assertRegex(report, r"\+24f .*タイル R[+-]\d+")
+            self.assertNotIn("色の戻り・ドリフト（+8f）", report)
+            video, _ = probe(Path(tmp) / preview["filename"])
+            self.assertEqual({key: video.get(key) for key in tags}, tags)
+
     def test_distinct_splice_and_audio_clock_with_bounded_preview(self):
         # Neither boundary lands on a whole second; the clip starts long
         # before the inspection window, and FFmpeg must seek accurately.
@@ -91,6 +161,10 @@ class EncodedJoin(unittest.TestCase):
             self.assertIn("色の急変", first)
             self.assertNotIn("音量の急変", first)
             self.assertIn("プレビュー 2.208秒", second)
+            for section in (first, second):
+                self.assertIn("+0f 顔/肌", section)
+                self.assertIn("+8f 顔/肌", section)
+                self.assertIn("+24f 顔/肌", section)
             self.assertIn("音量の急変", second)
             self.assertNotIn("色の急変", second)
             self.assertEqual(preview["type"], "temp")

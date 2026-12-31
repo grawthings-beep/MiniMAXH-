@@ -80,6 +80,9 @@ class Plan:
     fade: int
     bridge: bool = False
     color_curve: np.ndarray | None = None
+    transforms: np.ndarray | None = None
+    reset_anchor: bool = False
+    color_status: str = "補正なし"
 
     def correct(self, frame, index):
         color = None
@@ -87,6 +90,8 @@ class Plan:
             weight = fade_weight(index / self.fade)
             frame = move(frame, self.offset * weight)
             color = self.color * weight
+        if self.transforms is not None and index < len(self.transforms):
+            return cv2.transform(frame, self.transforms[index])
         if self.color_curve is not None and index < len(self.color_curve):
             color = self.color_curve[index]
         if color is not None and np.any(color):
@@ -144,18 +149,26 @@ def _color_curve(reference, following, fade):
     return curve * fade_weight(np.arange(fade)[:, None] / fade)
 
 
-def analyze(old, frames, strong=False, allow_earlier=True, color_match=True):
+def analyze(old, frames, strong=False, allow_earlier=True, color_match=True, *,
+            anchor=None, color_reference="FIRST"):
     n = len(old)
     h, w = old.shape[1:3]
     scale = np.array([frames.shape[2]/w, frames.shape[1]/h])
+    lock = color_match and color_reference != "PULSE" and n >= 5 and len(frames)-n >= 17
     new = [cv2.resize(rgb(f), (w, h), interpolation=cv2.INTER_AREA)
-           for f in frames[:n+4]]
+           for f in frames[:n+(12 if lock else 4)]]
     plan = Plan(n, np.zeros(2), np.zeros(3), min(12 if strong else 8, len(frames)-n))
     if len(new) < n + 3 or min(h, w) < 32:
         return plan
     k = choose_cut(old, new) if allow_earlier else n
+    # An early splice can mask a hard cut at the end of the guide. Never
+    # carry the guide's grade onto an unrelated first unmasked frame.
+    if lock and k < n and distance(old[-1], new[n]) > 45:
+        k = n
     a, b = old[k-1], new[k]
     if distance(a, b) > 45 or distance(a, new[k-1]) > 36:
+        plan.reset_anchor = distance(a, b) > 45
+        plan.color_status = "対応不足"
         return plan
     plan.cut = k
     prev, first, second = map(gray, (a, b, new[k+1]))
@@ -187,7 +200,13 @@ def analyze(old, frames, strong=False, allow_earlier=True, color_match=True):
                 curve[n-k:] += entry
         plan.color_curve = np.clip(curve, -18, 18)
         plan.color = plan.color_curve[0]
+        if np.any(plan.color_curve):
+            plan.color_status = "短時間"
+        if lock:
+            from .color_lock import lock_grade
+            lock_grade(plan, old, new, frames, anchor if color_reference == "FIRST" else None)
     else:
+        plan.color_status = "旧1枚比較"
         # Previous one-frame matcher for comparison.
         residual = a[::3, ::3].astype(np.float32) - b[::3, ::3]
         color = np.median(residual, axis=(0, 1))

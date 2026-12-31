@@ -32,11 +32,20 @@ def run(args, *, cwd=None, timeout=None):
 def probe(path):
     data = json.loads(run([
         "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_streams",
+        "-show_entries", "stream:stream_side_data:format_tags=description",
         "-show_data_hash", "sha256", "-of", "json", str(path)
     ]))
     video = next((s for s in data["streams"] if s["codec_type"] == "video"), None)
     if not video:
         raise ValueError("動画トラックがありません。FoxHunter の MP4 を指定してください。")
+    # Only an integer position travels between Pods. The first shot itself
+    # remains at the front of the combined movie; no thumbnail or path needed.
+    tag = data.get("format", {}).get("tags", {}).get("description", "")
+    prefix = "FoxHunter01 anchor_end="
+    if tag.startswith(prefix):
+        value = tag[len(prefix):]
+        if 1 <= len(value) <= 9 and value.isascii() and value.isdecimal():
+            video["fox_anchor_end"] = int(value)
     audio = next((s for s in data["streams"] if s["codec_type"] == "audio"), None)
     return video, audio
 
@@ -113,14 +122,27 @@ def read_tail(src, width, height):
     return images, audio
 
 
-def prepare_seam(src, frames, mode, color_match=True):
+def _anchor_end(src):
+    end = src.stream.get("fox_anchor_end", 0)
+    return end if 5 <= end <= src.frames else src.frames
+
+
+def prepare_seam(src, frames, mode, color_match=True, color_reference="FIRST"):
     from .seam import analyze, midpoint, rgb
     h, w = frames.shape[1:3]
     scale = min(1, 384/max(w, h))
     old = read_video(src, max(2, round(w*scale)), max(2, round(h*scale)),
                      count=src.overlap, end=src.frames)
+    anchor = None
+    end = _anchor_end(src)
+    if color_match and color_reference == "FIRST" and end < src.frames and src.overlap >= 5:
+        try:
+            anchor = read_video(src, old.shape[2], old.shape[1], count=5, end=end)
+        except RuntimeError:
+            print("[FoxHunter] original reference unavailable; using local pairs")
     # Never swap an upscaled source's last shots for a low-res reconstruction.
     plan = analyze(old, frames, strong=mode == "STRONG", color_match=color_match,
+                   anchor=anchor, color_reference=color_reference,
                    allow_earlier=w >= src.width and h >= src.height)
     first = None
     if plan.bridge:
@@ -130,9 +152,11 @@ def prepare_seam(src, frames, mode, color_match=True):
         right = plan.correct(rgb(frames[plan.cut + 1]), 1)
         first = midpoint(left, original, right)
         plan.bridge = first is not original
+    grade = (f"entry_matrix={plan.transforms[src.overlap-plan.cut].astype(float).round(3).tolist()}"
+             if plan.transforms is not None else f"rgb={plan.color.tolist()}")
     print(f"[FoxHunter] seam={mode} cut={plan.cut}/{src.overlap} "
-          f"offset={plan.offset.round(2).tolist()} rgb={plan.color.tolist()} "
-          f"interpolated={int(plan.bridge)}")
+          f"offset={plan.offset.round(2).tolist()} {grade} "
+          f"interpolated={int(plan.bridge)} color={plan.color_status}")
     return plan, first
 
 
@@ -142,20 +166,44 @@ def _video_encoding(src):
     # the source's 709 tag. Both segments must describe the same conversion.
     if src.stream.get("color_space") != "bt709" or src.stream.get("color_range") == "pc":
         return "", ENCODE
+    # Convert pixels in scale. Set *frame* properties after format negotiation:
+    # on FFmpeg 8.1 encoder flags alone can leave the tail's H.264 VUI unset.
+    filters = (":out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+               "setparams=range=limited:colorspace=bt709")
     args = [*ENCODE, "-colorspace", "bt709", "-color_range", "tv"]
-    for field, flag in (("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc")):
+    for field, param in (("color_primaries", "color_primaries"), ("color_transfer", "color_trc")):
         if src.stream.get(field) == "bt709":
-            args.extend([flag, "bt709"])
-    return ":out_color_matrix=bt709:out_range=tv", args
+            filters += f":{param}=bt709"
+            args.extend([f"-{param}", "bt709"])
+    return filters, args
+
+
+def _check_join_color(src, path, keep):
+    """The container can report 709 even when a new SPS loses its tags."""
+    expected = {"color_space": "bt709", "color_range": "tv",
+                "color_primaries": "bt709", "color_transfer": "bt709"}
+    if any(src.stream.get(k) != v for k, v in expected.items()):
+        return
+    # ffprobe seeks to the preceding keyframe; select by PTS, not list index.
+    interval = f"{max(0, keep - 2) / FPS}%{(keep + 2) / FPS}"
+    data = json.loads(run([
+        "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-select_streams", "v:0",
+        "-read_intervals", interval, "-show_entries", "frame=best_effort_timestamp_time," +
+        ",".join(expected), "-of", "json", str(path)
+    ]))
+    frames = {round(float(f["best_effort_timestamp_time"]) * FPS): f for f in data["frames"]}
+    for index in (keep - 1, keep):
+        if any(frames.get(index, {}).get(k) != v for k, v in expected.items()):
+            raise RuntimeError(f"連結後のフレーム {index} で BT.709 (TV) 色情報を確認できませんでした。")
 
 
 def encode_new(path, frames, src, plan=None, first=None):
     # Stream one frame at a time; FFmpeg, not torch, restores output dimensions.
     h, w = frames.shape[1:3]
-    matrix, encoding = _video_encoding(src)
+    conversion, encoding = _video_encoding(src)
     cmd = FF + ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{w}x{h}",
                 "-framerate", str(FPS), "-i", "-", "-vf",
-                f"scale={src.width}:{src.height}:flags=bicubic{matrix},setsar=1", *encoding, str(path)]
+                f"scale={src.width}:{src.height}:flags=bicubic{conversion},setsar=1", *encoding, str(path)]
     with tempfile.TemporaryFile() as log, subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log) as proc:
         try:
             with proc.stdin:
@@ -237,7 +285,7 @@ def _join_audio(src, tmp, pcm, sample_rate, extra, repair):
 
 
 def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None,
-         color_match=True, repair_audio=True):
+         color_match=True, repair_audio=True, color_reference="FIRST"):
     """Write an atomic MP4. images and stereo pcm include the guide at t=0."""
     if stamp(src.path) != src.stamp:
         raise RuntimeError("元動画が変更されました。選び直して実行してください。")
@@ -249,7 +297,10 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None,
         raise FileExistsError(target)
     if seam_mode not in ("OFF", "AUTO", "STRONG"):
         raise ValueError("Invalid seam mode")
-    plan, first = (None, None) if seam_mode == "OFF" else prepare_seam(src, images, seam_mode, color_match)
+    if color_reference not in ("FIRST", "LOCAL", "PULSE"):
+        raise ValueError("Invalid color reference")
+    plan, first = (None, None) if seam_mode == "OFF" else prepare_seam(
+        src, images, seam_mode, color_match, color_reference)
     cut_index = src.overlap if plan is None else plan.cut
     # Only the video cut moves. Keep source audio through the full original
     # duration, including silent sources; both tracks stay on the same grid.
@@ -262,8 +313,12 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None,
         copy = can_copy(src, new)
         # Both video-only tracks have exactly the same time base. Do not use
         # the source container duration (it may include extra AAC padding).
-        video_args = (["-c:v", "copy", "-video_track_timescale", "24000"] if copy else
-                      ["-vf", f"fps={FPS},setsar=1", *_video_encoding(src)[1]])
+        if copy:
+            video_args = ["-c:v", "copy", "-video_track_timescale", "24000"]
+        else:
+            conversion, encoding = _video_encoding(src)
+            normalize = f",scale=iw:ih{conversion}" if conversion else ""
+            video_args = ["-vf", f"fps={FPS}{normalize},setsar=1", *encoding]
         head = tmp / "head.mp4"
         run(FF + ["-i", str(src.path), "-map", "0:v:0", "-an", "-map_metadata", "-1",
                   *video_args, "-frames:v", str(keep), str(head)])
@@ -274,6 +329,10 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None,
         inputs, filters, audio_info = _join_audio(
             src, tmp, pcm, sample_rate, added * SPF, repair_audio and seam_mode != "OFF")
         metadata = ["-map_metadata", "-1"]
+        anchor_end = min(keep, _anchor_end(src))
+        if plan is not None and plan.reset_anchor:
+            anchor_end = src.frames + added
+        metadata.extend(["-metadata", f"description=FoxHunter01 anchor_end={anchor_end}"])
         if src.base_size:
             w, h = src.base_size
             metadata.extend(["-metadata", f"comment=FoxHunter01 base={w}x{h}"])
@@ -286,9 +345,12 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None,
         if (video.get("nb_frames") != str(total) or not audio
                 or any(abs(float(s["duration"]) - total / FPS) > 1/FPS for s in (video, audio))):
             raise RuntimeError("連結後の映像と音声の尺を確認できませんでした。")
+        _check_join_color(src, result, keep)
         os.replace(result, target)
     if audit is not None:
         audit.update(cut=cut_index, audio=audio_info,
+                     color_status=plan.color_status if plan is not None else "OFF",
+                     anchor_end=anchor_end,
                      color=plan.color.round(2).tolist() if plan is not None else None)
     print(f"[FoxHunter] {src.frames} + {added} frames; overlap={src.overlap}; "
           f"source video={'copy' if copy else 'normalized'}; "
@@ -411,12 +473,14 @@ class FoxHunterAppendVideo:
                              "samples": ("LATENT",), "save_handoff": ("BOOLEAN", {"default": True}),
                              "check_join": ("BOOLEAN", {"default": False}),
                              "color_match": ("BOOLEAN", {"default": True,
-                                              "tooltip": "ON: 複数枚の色調を照合。OFF: 従来の1枚補正。"}),
+                                              "tooltip": "ON: 色基準を使用。OFF: 従来の1枚補正。"}),
                              "repair_audio": ("BOOLEAN", {"default": True,
-                                               "tooltip": "境界の短い無音を前後の静かな音で補う。尺は固定。"})}}
+                                               "tooltip": "境界の短い無音を前後の静かな音で補う。尺は固定。"}),
+                             "color_reference": (["FIRST", "LOCAL", "PULSE"], {"default": "FIRST",
+                                                 "tooltip": "FIRST: 初回＋直前 / LOCAL: 直前のみ / PULSE: 旧短時間補正"})}}
 
     def save(self, source, images, audio, seam_mode="OFF", samples=None, save_handoff=True,
-             check_join=False, color_match=True, repair_audio=True):
+             check_join=False, color_match=True, repair_audio=True, color_reference="FIRST"):
         import folder_paths
         directory, name, counter, subfolder, _ = folder_paths.get_save_image_path(
             "FoxHunter/Extend", folder_paths.get_output_directory(), source.width, source.height)
@@ -427,7 +491,7 @@ class FoxHunterAppendVideo:
         target = Path(directory) / filename
         audit = {}
         join(source, images, pcm, audio["sample_rate"], target, seam_mode, audit=audit,
-             color_match=color_match, repair_audio=repair_audio)
+             color_match=color_match, repair_audio=repair_audio, color_reference=color_reference)
         if samples is not None and save_handoff:
             tails.save_tail(samples, Path(filename).stem)
         movies = [{"filename": filename, "subfolder": subfolder, "type": "output"}]
@@ -440,7 +504,9 @@ class FoxHunterAppendVideo:
                     "repaired": f"約{status['gap_ms']:g}msの無音を補正"}[status["status"]]
             if source.base_size:
                 report += f"\n1段目 {source.base_size[0]}×{source.base_size[1]}"
-            report += f"｜切替時のRGB補正 {audit['color'] if audit['color'] is not None else 'OFF'}｜音声 {note}"
+            report += f"｜色補正 {audit['color_status']}｜音声 {note}"
+            if color_reference == "FIRST" and color_match and seam_mode != "OFF":
+                report += f"\n次の色基準：{audit['anchor_end']/FPS:.3f}秒までの5枚"
             if preview:
                 movies.append(preview)
         return {"ui": {"images": movies, "animated": (True,)}, "result": (report,)}

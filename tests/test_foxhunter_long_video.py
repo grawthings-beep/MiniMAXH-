@@ -66,6 +66,7 @@ class LongVideo(unittest.TestCase):
             copied = join(src, batch, pcm, RATE, result)
             self.assertEqual(bool(copied), i > 0)
             video, audio = probe(result)
+            self.assertEqual(video["fox_anchor_end"], 61 * 24)
             self.assertEqual(int(video["nb_frames"]), frames+119)
             self.assertAlmostEqual(float(audio["duration"]), (frames+119)/24, delta=0.002)
             raw = run(FF + ["-ss", str((frames-1)/24), "-i", str(result), "-frames:v", "2",
