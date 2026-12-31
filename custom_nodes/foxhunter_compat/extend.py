@@ -22,8 +22,8 @@ ENCODE = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-bf", "0",
           "-threads", "4", "-pix_fmt", "yuv420p", "-video_track_timescale", "24000"]
 
 
-def run(args, *, cwd=None):
-    proc = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def run(args, *, cwd=None, timeout=None):
+    proc = subprocess.run(args, cwd=cwd, timeout=timeout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode:
         raise RuntimeError(f"{args[0]}: {proc.stderr.decode(errors='replace')[-1500:]}")
     return proc.stdout
@@ -54,6 +54,7 @@ class Source:
     stream: dict
     method: str = "GUIDE"
     handoff: str = "MP4"
+    base_size: tuple[int, int] | None = None
 
 
 def stamp(path):
@@ -112,14 +113,14 @@ def read_tail(src, width, height):
     return images, audio
 
 
-def prepare_seam(src, frames, mode):
+def prepare_seam(src, frames, mode, color_match=True):
     from .seam import analyze, midpoint, rgb
     h, w = frames.shape[1:3]
     scale = min(1, 384/max(w, h))
     old = read_video(src, max(2, round(w*scale)), max(2, round(h*scale)),
                      count=src.overlap, end=src.frames)
     # Never swap an upscaled source's last shots for a low-res reconstruction.
-    plan = analyze(old, frames, strong=mode == "STRONG",
+    plan = analyze(old, frames, strong=mode == "STRONG", color_match=color_match,
                    allow_earlier=w >= src.width and h >= src.height)
     first = None
     if plan.bridge:
@@ -135,12 +136,26 @@ def prepare_seam(src, frames, mode):
     return plan, first
 
 
+def _video_encoding(src):
+    # H3's tagged HD output is limited-range BT.709. A raw RGB pipe otherwise
+    # defaults to a different YUV matrix, even if the concatenated MP4 inherits
+    # the source's 709 tag. Both segments must describe the same conversion.
+    if src.stream.get("color_space") != "bt709" or src.stream.get("color_range") == "pc":
+        return "", ENCODE
+    args = [*ENCODE, "-colorspace", "bt709", "-color_range", "tv"]
+    for field, flag in (("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc")):
+        if src.stream.get(field) == "bt709":
+            args.extend([flag, "bt709"])
+    return ":out_color_matrix=bt709:out_range=tv", args
+
+
 def encode_new(path, frames, src, plan=None, first=None):
     # Stream one frame at a time; FFmpeg, not torch, restores output dimensions.
     h, w = frames.shape[1:3]
+    matrix, encoding = _video_encoding(src)
     cmd = FF + ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", f"{w}x{h}",
                 "-framerate", str(FPS), "-i", "-", "-vf",
-                f"scale={src.width}:{src.height}:flags=bicubic,setsar=1", *ENCODE, str(path)]
+                f"scale={src.width}:{src.height}:flags=bicubic{matrix},setsar=1", *encoding, str(path)]
     with tempfile.TemporaryFile() as log, subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log) as proc:
         try:
             with proc.stdin:
@@ -167,7 +182,62 @@ def can_copy(src, new):
             and Fraction(v["r_frame_rate"]) == Fraction(v["avg_frame_rate"]) == FPS)
 
 
-def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None):
+def _mix_filter(offset, before, cut, extra, index):
+    """One timeline for both the bounded repair probe and the final mux."""
+    sync = f"adelay={offset}S:all=1" if offset > 0 else f"atrim=start_sample={-offset}"
+    return (
+        f"[{index}:a:0]aresample={RATE},aformat=channel_layouts=stereo,{sync},apad,"
+        f"atrim=end_sample={before},asetpts=N/SR/TB[old];"
+        f"[{index+1}:a]aresample={RATE},apad,atrim=start_sample={cut}:end_sample={cut+extra+BLEND},"
+        f"asetpts=N/SR/TB[new];[old][new]acrossfade=ns={BLEND}[sound]"
+    )
+
+
+def _join_audio(src, tmp, pcm, sample_rate, extra, repair):
+    """Keep only the tail + continuation in memory, even on repeated extensions."""
+    before = src.frames * SPF
+    cut = src.overlap * SPF - BLEND
+    offset = round(src.audio_offset * RATE)
+    prior = (["-i", str(src.path)] if src.has_audio else
+             ["-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo"])
+    path = tmp / "new.pcm"
+    pcm.astype("<f4", copy=False).tofile(path)
+    new = ["-f", "f32le", "-ar", str(sample_rate), "-ac", "2", "-i", str(path)]
+    info = {"status": "off" if not repair else "unchanged", "gap_ms": 0.0}
+    if repair and src.has_audio and before >= RATE // 2:
+        from .seam_audio import repair_gap
+        # At the natural cut the guide-only fade has *already ended*. Probe
+        # the actual mix on both sides, including any source AAC end padding.
+        seek = max(0, before // RATE - 2)
+        local = before - seek * RATE
+        # After a seek into both streams, FFmpeg has already applied the
+        # original start time. If audio starts later, account for the remainder.
+        local_offset = max(0, offset - seek * RATE) if seek else offset
+        filters = _mix_filter(local_offset, local, cut, extra, 0)
+        try:
+            raw = run(FF + ["-ss", str(seek), *prior, *new, "-filter_complex", filters,
+                            "-map", "[sound]", "-f", "f32le", "-"], timeout=20)
+        except (subprocess.TimeoutExpired, RuntimeError):
+            # Seeking is optional: preserve the ordinary sequential mux if
+            # an input cannot be probed near its end. Mux errors still surface.
+            raw = b""
+        mixed = np.frombuffer(raw, "<f4").reshape(-1, 2)
+        if len(mixed) == local + extra:
+            fixed, info = repair_gap(mixed, local, RATE)
+            if info["status"] == "repaired":
+                # Feed the repaired mix (including its lead-in) to the mux.
+                # Move the 20 ms fade into unchanged audio, not the timeline.
+                lead = RATE // 4
+                fixed[local-lead-BLEND:].astype("<f4", copy=False).tofile(path)
+                new = ["-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", str(path)]
+                before, cut, extra = before - lead, 0, extra + lead
+        else:
+            info["status"] = "skipped"
+    return [*prior, *new], _mix_filter(offset, before, cut, extra, 1), info
+
+
+def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None,
+         color_match=True, repair_audio=True):
     """Write an atomic MP4. images and stereo pcm include the guide at t=0."""
     if stamp(src.path) != src.stamp:
         raise RuntimeError("元動画が変更されました。選び直して実行してください。")
@@ -179,7 +249,7 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None):
         raise FileExistsError(target)
     if seam_mode not in ("OFF", "AUTO", "STRONG"):
         raise ValueError("Invalid seam mode")
-    plan, first = (None, None) if seam_mode == "OFF" else prepare_seam(src, images, seam_mode)
+    plan, first = (None, None) if seam_mode == "OFF" else prepare_seam(src, images, seam_mode, color_match)
     cut_index = src.overlap if plan is None else plan.cut
     # Only the video cut moves. Keep source audio through the full original
     # duration, including silent sources; both tracks stay on the same grid.
@@ -193,7 +263,7 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None):
         # Both video-only tracks have exactly the same time base. Do not use
         # the source container duration (it may include extra AAC padding).
         video_args = (["-c:v", "copy", "-video_track_timescale", "24000"] if copy else
-                      ["-vf", f"fps={FPS},setsar=1", *ENCODE])
+                      ["-vf", f"fps={FPS},setsar=1", *_video_encoding(src)[1]])
         head = tmp / "head.mp4"
         run(FF + ["-i", str(src.path), "-map", "0:v:0", "-an", "-map_metadata", "-1",
                   *video_args, "-frames:v", str(keep), str(head)])
@@ -201,27 +271,16 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None):
             raise RuntimeError("元動画の実フレーム数が不一致です。固定24fpsのMP4を使用してください。")
         listing = tmp / "join.txt"
         listing.write_text("file head.mp4\nfile next.mp4\n", encoding="ascii")
-        pcm.astype("<f4", copy=False).tofile(tmp / "new.pcm")
-        # Crossfade *before* the cut, using the last 20 ms of the generated
-        # guide audio. The first new sample stays aligned with the new picture.
-        before = src.frames * SPF
-        extra = added * SPF
-        cut = src.overlap * SPF - BLEND
-        offset = round(src.audio_offset * RATE)
-        prior = (["-i", str(src.path)] if src.has_audio else
-                 ["-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=stereo"])
-        sync = f"adelay={offset}S:all=1" if offset > 0 else f"atrim=start_sample={-offset}"
-        filters = (
-            f"[1:a:0]aresample={RATE},aformat=channel_layouts=stereo,{sync},apad,"
-            f"atrim=end_sample={before},asetpts=N/SR/TB[old];"
-            f"[2:a]aresample={RATE},apad,atrim=start_sample={cut}:end_sample={cut+extra+BLEND},"
-            f"asetpts=N/SR/TB[new];[old][new]acrossfade=ns={BLEND}[sound]"
-        )
+        inputs, filters, audio_info = _join_audio(
+            src, tmp, pcm, sample_rate, added * SPF, repair_audio and seam_mode != "OFF")
+        metadata = ["-map_metadata", "-1"]
+        if src.base_size:
+            w, h = src.base_size
+            metadata.extend(["-metadata", f"comment=FoxHunter01 base={w}x{h}"])
         result = tmp / "combined.mp4"
-        run(FF + ["-f", "concat", "-safe", "1", "-i", listing.name, *prior,
-                  "-f", "f32le", "-ar", str(sample_rate), "-ac", "2", "-i", str(tmp / "new.pcm"),
+        run(FF + ["-f", "concat", "-safe", "1", "-i", listing.name, *inputs,
                   "-filter_complex", filters, "-map", "0:v:0", "-map", "[sound]", "-c:v", "copy",
-                  "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(result)], cwd=tmp)
+                  "-c:a", "aac", "-b:a", "256k", *metadata, "-movflags", "+faststart", str(result)], cwd=tmp)
         video, audio = probe(result)
         total = src.frames + added
         if (video.get("nb_frames") != str(total) or not audio
@@ -229,9 +288,11 @@ def join(src, images, pcm, sample_rate, target, seam_mode="OFF", *, audit=None):
             raise RuntimeError("連結後の映像と音声の尺を確認できませんでした。")
         os.replace(result, target)
     if audit is not None:
-        audit["cut"] = cut_index
+        audit.update(cut=cut_index, audio=audio_info,
+                     color=plan.color.round(2).tolist() if plan is not None else None)
     print(f"[FoxHunter] {src.frames} + {added} frames; overlap={src.overlap}; "
-          f"source video={'copy' if copy else 'normalized'}")
+          f"source video={'copy' if copy else 'normalized'}; "
+          f"audio gap={audio_info['gap_ms']}ms {audio_info['status']}")
     return copy
 
 
@@ -244,21 +305,23 @@ class FoxHunterVideoTail:
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {"video": ("VIDEO",), "frames": ("INT", {"default": 22, "min": 1, "max": 56}),
-                             "megapixels": ("FLOAT", {"default": 0.6, "min": 0.1, "max": 2.0})},
+                             "megapixels": ("FLOAT", {"default": 0.65, "min": 0.1, "max": 2.0,
+                                                       "step": 0.05, "round": 0.01})},
                 "optional": {"method": (["GUIDE", "MASK_39"],),
-                             "handoff": (tails.options(), {"default": "MP4"})}}
+                             "handoff": (tails.options(), {"default": "MP4"}),
+                             "size_mode": (["AUTO", "MP"], {"default": "AUTO",
+                                            "tooltip": "AUTO: 前回の1段目に合わせる。MP: 従来のMP指定。"})}}
 
-    def extract(self, video, frames, megapixels, method="GUIDE", handoff="MP4"):
+    def extract(self, video, frames, megapixels, method="GUIDE", handoff="MP4", size_mode="AUTO"):
         import torch
+        from .extend_size import pick_size
         path = video.get_stream_source()
         if not isinstance(path, (str, Path)):
             raise ValueError("Load Video からファイルを直接接続してください。")
         src = inspect_source(path, tails.FRAMES if method == "MASK_39" else frames)
         if method == "MASK_39" and src.overlap != tails.FRAMES:
             raise ValueError("MASK_39 は39枚以上の動画が必要です。短い動画には GUIDE を選択してください。")
-        src = replace(src, method=method, handoff=handoff)
-        scale = min(1, (max(0.1, min(2, megapixels))*1e6 / (src.width*src.height))**0.5)
-        width, height = (max(32, round(d * scale / 32) * 32) for d in (src.width, src.height))
+        width, height, reason = pick_size(src.path, src.width, src.height, megapixels, size_mode)
         if handoff != "MP4":
             if method != "MASK_39":
                 raise ValueError("Handoff利用時は MASK_39 を選択してください。")
@@ -269,7 +332,9 @@ class FoxHunterVideoTail:
             # A Final handoff can be larger than the first pass. Keep its name
             # for the matching refinement pass, not its VRAM footprint here.
             if hw * hh <= megapixels * 1e6 + 16 * (hw + hh):
-                width, height = hw, hh
+                width, height, reason = hw, hh, "handoff"
+        src = replace(src, method=method, handoff=handoff, base_size=(width, height))
+        print(f"[FoxHunter] 01 base={width}x{height} from={reason} size_mode={size_mode}", flush=True)
         images, pcm = read_tail(src, width, height)
         audio = None if pcm is None else {
             "waveform": torch.from_numpy(pcm.T.copy()).unsqueeze(0), "sample_rate": RATE}
@@ -344,9 +409,14 @@ class FoxHunterAppendVideo:
         return {"required": {"source": ("FOX_SOURCE",), "images": ("IMAGE",), "audio": ("AUDIO",)},
                 "optional": {"seam_mode": (["OFF", "AUTO", "STRONG"], {"default": "OFF"}),
                              "samples": ("LATENT",), "save_handoff": ("BOOLEAN", {"default": True}),
-                             "check_join": ("BOOLEAN", {"default": False})}}
+                             "check_join": ("BOOLEAN", {"default": False}),
+                             "color_match": ("BOOLEAN", {"default": True,
+                                              "tooltip": "ON: 複数枚の色調を照合。OFF: 従来の1枚補正。"}),
+                             "repair_audio": ("BOOLEAN", {"default": True,
+                                               "tooltip": "境界の短い無音を前後の静かな音で補う。尺は固定。"})}}
 
-    def save(self, source, images, audio, seam_mode="OFF", samples=None, save_handoff=True, check_join=False):
+    def save(self, source, images, audio, seam_mode="OFF", samples=None, save_handoff=True,
+             check_join=False, color_match=True, repair_audio=True):
         import folder_paths
         directory, name, counter, subfolder, _ = folder_paths.get_save_image_path(
             "FoxHunter/Extend", folder_paths.get_output_directory(), source.width, source.height)
@@ -356,7 +426,8 @@ class FoxHunterAppendVideo:
             pcm = np.repeat(pcm, 2, axis=1)
         target = Path(directory) / filename
         audit = {}
-        join(source, images, pcm, audio["sample_rate"], target, seam_mode, audit=audit)
+        join(source, images, pcm, audio["sample_rate"], target, seam_mode, audit=audit,
+             color_match=color_match, repair_audio=repair_audio)
         if samples is not None and save_handoff:
             tails.save_tail(samples, Path(filename).stem)
         movies = [{"filename": filename, "subfolder": subfolder, "type": "output"}]
@@ -364,6 +435,12 @@ class FoxHunterAppendVideo:
         if check_join:
             from .join_quality import inspect_join
             report, preview = inspect_join(target, source, audit["cut"])
+            status = audit["audio"]
+            note = {"off": "OFF", "unchanged": "補正なし", "skipped": "判定外",
+                    "repaired": f"約{status['gap_ms']:g}msの無音を補正"}[status["status"]]
+            if source.base_size:
+                report += f"\n1段目 {source.base_size[0]}×{source.base_size[1]}"
+            report += f"｜切替時のRGB補正 {audit['color'] if audit['color'] is not None else 'OFF'}｜音声 {note}"
             if preview:
                 movies.append(preview)
         return {"ui": {"images": movies, "animated": (True,)}, "result": (report,)}

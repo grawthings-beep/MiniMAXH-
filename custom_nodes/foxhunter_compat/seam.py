@@ -79,24 +79,77 @@ class Plan:
     color: np.ndarray
     fade: int
     bridge: bool = False
+    color_curve: np.ndarray | None = None
 
     def correct(self, frame, index):
-        if index >= self.fade:
-            return frame
-        t = index / self.fade
-        weight = 1 - t*t*(3 - 2*t)
-        out = move(frame, self.offset * weight)
-        if np.any(self.color):
-            out = cv2.add(out, tuple(float(x) for x in self.color * weight) + (0.,))
-        return out
+        color = None
+        if index < self.fade:
+            weight = fade_weight(index / self.fade)
+            frame = move(frame, self.offset * weight)
+            color = self.color * weight
+        if self.color_curve is not None and index < len(self.color_curve):
+            color = self.color_curve[index]
+        if color is not None and np.any(color):
+            frame = cv2.add(frame, tuple(float(x) for x in color) + (0.,))
+        return frame
 
 
-def analyze(old, frames, strong=False, allow_earlier=True):
+def fade_weight(t):
+    return 1 - t*t*(3 - 2*t)
+
+
+def _cast(reference, current):
+    """Estimate a whole-frame RGB bias after compensating camera motion."""
+    h, w = reference.shape[:2]
+    offset = translation(gray(current), gray(reference))
+    if offset is not None:
+        if np.linalg.norm(offset) > min(h, w) * 0.08:
+            return None
+        current = move(current, offset)
+    # Ignore warped borders and give each area one vote. Local changes
+    # (a moving face, highlights, etc.) must not repaint the background.
+    margin = max(1, round(min(h, w) * 0.08))
+    diff = (reference.astype(np.float32) - current)[margin:-margin, margin:-margin]
+    tiles = cv2.resize(diff, (12, 12), interpolation=cv2.INTER_AREA).reshape(-1, 3)
+    bias = np.median(tiles, axis=0)
+    residual = abs(tiles - bias)
+    if (abs(bias).max() > 18 or abs(diff - bias).mean() > 18
+            or (residual.max(axis=1) < 8).mean() < 0.65):
+        return None
+    return bias
+
+
+def _color_curve(reference, following, fade):
+    """Remove the opening cast and small VAE exposure pulses, then ease out."""
+    bias = []
+    for frame in following[:min(fade, 4)]:
+        shift = _cast(reference, frame)
+        if shift is None:
+            break
+        bias.append(shift)
+    if len(bias) < 3:
+        return None
+    # Require a sustained shift in the same direction. A single-frame
+    # flash must not cause compensating colour changes in later frames.
+    bias = np.asarray(bias)
+    stable = np.median(bias, axis=0)
+    if (abs(stable).max() < 1.5 or abs(bias[0]).max() < 1.5
+            or bias[0] @ stable <= 0 or np.max(abs(bias - stable)) > 9):
+        return None
+    # A steady light ramp that merely crosses the seam is not a colour jump.
+    if np.max(abs(np.diff(bias, axis=0) - bias[0])) < 1:
+        return None
+    curve = np.tile(stable, (fade, 1))
+    curve[:len(bias)] = bias
+    return curve * fade_weight(np.arange(fade)[:, None] / fade)
+
+
+def analyze(old, frames, strong=False, allow_earlier=True, color_match=True):
     n = len(old)
     h, w = old.shape[1:3]
     scale = np.array([frames.shape[2]/w, frames.shape[1]/h])
     new = [cv2.resize(rgb(f), (w, h), interpolation=cv2.INTER_AREA)
-           for f in frames[:n+3]]
+           for f in frames[:n+4]]
     plan = Plan(n, np.zeros(2), np.zeros(3), min(12 if strong else 8, len(frames)-n))
     if len(new) < n + 3 or min(h, w) < 32:
         return plan
@@ -121,13 +174,27 @@ def analyze(old, frames, strong=False, allow_earlier=True):
             plan.offset = offset * scale
             b = aligned
 
-    # Only compensate small global casts, not local edits or a flash.
-    residual = a[::3, ::3].astype(np.float32) - b[::3, ::3]
-    color = np.median(residual, axis=(0, 1))
-    if (1.5 <= abs(color).max() <= 18 and
-            (np.max(abs(residual-color), axis=2) < 9).mean() > 0.7 and
-            abs(residual-color).mean() < abs(residual).mean() * 0.88):
-        plan.color = color
+    if color_match:
+        # AUTO can splice inside the reconstructed overlap. Check both
+        # transitions without applying the first correction twice.
+        curve = np.zeros((n-k + plan.fade, 3))
+        splice = _color_curve(a, new[k:n] if n-k >= 3 else new[k:], plan.fade)
+        if splice is not None:
+            curve[:plan.fade] = splice
+        if k < n and (n-k >= 3 or splice is None):
+            entry = _color_curve(new[n-1], new[n:], plan.fade)
+            if entry is not None:
+                curve[n-k:] += entry
+        plan.color_curve = np.clip(curve, -18, 18)
+        plan.color = plan.color_curve[0]
+    else:
+        # Previous one-frame matcher for comparison.
+        residual = a[::3, ::3].astype(np.float32) - b[::3, ::3]
+        color = np.median(residual, axis=(0, 1))
+        if (1.5 <= abs(color).max() <= 18 and
+                (np.max(abs(residual-color), axis=2) < 9).mean() > 0.7 and
+                abs(residual-color).mean() < abs(residual).mean() * 0.88):
+            plan.color = color
 
     if strong and k > 1:
         # Trigger only for a spike relative to *both* adjacent frame speeds.

@@ -77,7 +77,8 @@ def build(model=DEFAULT_MODEL):
     add(1, "LoadVideo", "① 前の MP4  ·  20秒以上もここに入れる", 800, [], ["VIDEO"])
     add(63, "FoxHunterLinearProfile", "HQ  /  自動RefMod・仕上げ上限・分割3D", 184,
         [True, 1., 2.6, True], ["profile:FOX_LINEAR"])
-    add(15, "FoxHunterVideoTail", "② 動きの引継ぎ  /  解像度上限（MP）", 248, [22, 0.65, "MASK_39", "MP4"],
+    add(15, "FoxHunterVideoTail", "② 引継ぎ  /  AUTO＝前回の1段目に合わせる", 280,
+        [22, 0.65, "MASK_39", "MP4", "AUTO"],
         ["source:FOX_SOURCE", "guide:IMAGE", "guide_audio:AUDIO", "overlap:INT"], ["video:VIDEO"])
     wire(1, 15, "video")
     add(54, "FoxHunterExtendPlan", "③ AI拡大 ON / OFF  ·  このmax_mpはLegacy専用", 195, [True, 1.6],
@@ -87,13 +88,14 @@ def build(model=DEFAULT_MODEL):
     wire((15, 1), 54, "guide")
     add(55, "FoxHunterUpscaleChoice", "Legacy専用  ·  シャープさは2Dのみ", 118,
         ["LBH 2D", 1], ["FOX_UPSCALE"])
-    add(2, "MarkdownNote", "長尺の使い方", 450, [
+    add(2, "MarkdownNote", "長尺の使い方", 524, [
         "### 動画は左上の Load Video だけに入れます。\n"
         "HQ：上のmax_mpまで分割3D＋2step・音声固定。元絵を④に入れると自動RefMod。"
         "Legacy：③のmax_mpと07の従来設定。LoRAは⑤で調整。\n\n"
         "MASK_39＝末尾39枚固定。handoff は MP4 または同じ動画の保存データ。\n"
         "GUIDE＝従来方式（MP4）。frames は GUIDE のみ有効（1 / 5 / 22 / 39 / 56）。\n"
-        "megapixels＝1段目、max_mp＝2段目の目安。完成動画は元の縦横サイズ・24 fps。\n\n"
+        "size_mode=AUTO：00 / 01のMP4から1段目の寸法を復元。情報なし・上限超え・MP指定なら従来計算。\n\n"
+        "megapixels＝1段目の上限、max_mp＝2段目の目安。完成動画は元の縦横サイズ・24 fps。\n\n"
         "③ ON：元動画のサイズまで続きだけを拡大。1段目が同じサイズなら自動省略。\n"
         "OFF：従来の1パス。OOMならmax_mpか追加秒数を下げます。\n\n"
         "重複分は自動除去、音は20msクロスフェード。次回は完成MP4を左上に入れ直します。\n"
@@ -103,8 +105,8 @@ def build(model=DEFAULT_MODEL):
     add(3, "MiniMaxH3MediaLoader", "④ キャラ元絵だけ  ·  動画は入れない", 570,
         ["[]", None, None, ""], ["references:H3_REFS"])
     add(8, "MarkdownNote", "A / B   比較方法", 200, [
-        "### A：空または画像 OFF ／ B：元絵を1枚追加して ON\\n"
-        "Picture 1 は動画末尾のガイド先頭。Picture 2 は任意のキャラ元絵。\\n"
+        "### A：空または画像 OFF ／ B：元絵を1枚追加して ON\n"
+        "④の最初の画像欄に元絵を1枚。本文の Picture 1 は自動ガイド、Picture 2 が④の元絵。\n\n"
         "元絵は開始位置を上書きしません。比較時は動画・Seed・本文・引継ぎ枚数を固定。"])
     add(4, "INTConstant", "追加したい秒数の目安  ·  4〜12秒", 82, [5], ["value:INT"])
     add(5, "RandomNoise", "比較用 Seed  ·  fixed のまま", 108, [42, "fixed"], ["NOISE"])
@@ -222,13 +224,16 @@ def build(model=DEFAULT_MODEL):
         wire(62, key, "samples")
         wire(vae, key, "vae")
     column("08   /   継ぎ目補正と完成動画", 540, "#287962")
-    add(53, "MarkdownNote", "継ぎ目の設定  ·  CPU処理", 222, [
+    add(53, "MarkdownNote", "継ぎ目の設定  ·  CPU処理", 340, [
         "### seam_mode\n"
         "**AUTO**：重複区間を比較。必要に応じて接続位置・位置ずれ・色を補正。\n\n"
         "**STRONG**：大きく跳ねる場合は境界の1枚の補間も試す。\n\n"
-        "**OFF**：従来どおり元動画を最後まで使用。補正なし。\n\n"
+        "**OFF**：元動画を最後まで使用。位置・色・音切れ補正を停止。\n\n"
+        "**color_match**：複数フレームの色調を照合し、補正を徐々に解除。OFFは従来の1枚補正。\n\n"
+        "**repair_audio**：境界の短い無音だけを周辺の静かな音で補います。\n\n"
         "映像の一致度が低い場合は補正を見送ります。尺はどのモードでも同じ。"])
-    add(52, "FoxHunterAppendVideo", "完成MP4 ＋ 継ぎ目プレビュー  ·  24 fps", 960, ["AUTO", True, True], ["report:STRING"],
+    add(52, "FoxHunterAppendVideo", "完成MP4 ＋ 継ぎ目プレビュー  ·  24 fps", 1020,
+        ["AUTO", True, True, True, True], ["report:STRING"],
         inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO", "samples:LATENT"])
     wire(62, 52, "samples")
     wire(15, 52, "source")
@@ -236,7 +241,7 @@ def build(model=DEFAULT_MODEL):
     wire(43, 52, "audio")
     add(66, "PreviewAny", "接続検査  ·  映像の切替と新しい動き・音", 340, [], ["STRING"], ["source:STRING"])
     wire(52, 66, "source")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=5, version=0.4,
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=6, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

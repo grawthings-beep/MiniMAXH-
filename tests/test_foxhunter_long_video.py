@@ -1,15 +1,19 @@
 """Real, CPU-only FFmpeg regression tests for repeated FoxHunter extension."""
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from dataclasses import replace
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "custom_nodes"))
-from foxhunter_compat.extend import FF, RATE, SPF, inspect_source, join, prepare_seam, probe, read_tail, run
+from foxhunter_compat.extend import FF, RATE, SPF, _join_audio, inspect_source, join, prepare_seam, probe, read_tail, run
+from foxhunter_compat.extend_size import pick_size
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
@@ -97,6 +101,55 @@ class LongVideo(unittest.TestCase):
             f.write(b"changed")
         with self.assertRaisesRegex(RuntimeError, "変更"):
             join(src, None, None, RATE, self.root/"out.mp4")
+
+    def test_optional_audio_probe_timeout_preserves_normal_mux(self):
+        self.source(3)
+        src = inspect_source(self.path, 22)
+        pcm = np.zeros((RATE * 2, 2), np.float32)
+        args = (src, self.root, pcm, RATE, 24 * SPF)
+        original = _join_audio(*args, False)
+        with patch("foxhunter_compat.extend.run", side_effect=subprocess.TimeoutExpired("ffmpeg", 20)):
+            fallback = _join_audio(*args, True)
+        self.assertEqual(fallback[:2], original[:2])
+        self.assertEqual(fallback[2]["status"], "skipped")
+
+    def test_short_aac_then_late_sound_no_retiming_and_grid_carry(self):
+        # Replicate the 175 + 136 frame case. Source ends before the frame
+        # join; the continuation has silence on both sides of its guide end.
+        run(FF + ["-f", "lavfi", "-i", "testsrc2=size=192x128:rate=24",
+                  "-f", "lavfi", "-i", "sine=sample_rate=32000:frequency=440:duration=7.24",
+                  "-t", str(175/24), "-c:v", "libx264", "-colorspace", "bt709",
+                  "-color_trc", "bt709", "-color_primaries", "bt709", "-pix_fmt", "yuv420p",
+                  "-c:a", "aac", str(self.path)])
+        src = replace(inspect_source(self.path, 39), base_size=(96, 64))
+        self.assertEqual(src.frames, 175)
+        prior, _ = read_tail(src, 192, 128)
+        frames = np.concatenate([prior, np.repeat(prior[-1:], 136, 0)]).astype(np.float32) / 255
+        pcm = np.zeros((round(175*32000/24), 2), np.float32)
+        pivot = 52000  # 39 frames at 32 kHz
+        wave = np.arange(len(pcm) - pivot - 2496)
+        pcm[pivot+2496:] = (.055 * np.sin(wave * (2*np.pi*390/32000)))[:, None]
+        pcm[pivot+16000:pivot+16160] = .75
+        for enable in (False, True):
+            target = self.root / f"repair-{enable}.mp4"
+            audit = {}
+            join(src, frames, pcm, 32000, target, "AUTO", repair_audio=enable, audit=audit)
+            self.assertEqual(audit["audio"]["status"], "repaired" if enable else "off")
+            result = inspect_source(target, 39)
+            self.assertEqual(result.frames, 311)
+            self.assertEqual(result.stream["color_space"], "bt709")
+            self.assertEqual(pick_size(target, 192, 128, .65), (96, 64, "01"))
+            batch, _ = read_tail(result, 192, 128)
+            self.assertLess(np.abs(batch[-1].astype(float) - prior[-1]).mean(), 5)
+            raw = run(FF + ["-i", str(target), "-map", "0:a:0", "-ac", "1", "-f", "f32le", "-"])
+            audio = np.frombuffer(raw, "<f4")
+            cut = 175 * SPF
+            self.assertAlmostEqual(np.flatnonzero(audio[cut:] > .3)[0], 24000, delta=12)
+            rms = np.mean(audio[cut:cut+2400]**2)**.5
+            if enable:
+                self.assertGreater(rms, .002)
+            else:
+                self.assertLess(rms, .001)
 
     def test_cpu_seam_preserves_length_and_audio_even_with_earlier_cut(self):
         self.source(2, audio=False)

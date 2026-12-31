@@ -20,7 +20,7 @@ try:
     prompt = {
         "1": {"class_type": "LoadVideo", "inputs": {"file": clip.name}},
         "2": {"class_type": "FoxHunterVideoTail",
-              "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.5}},
+              "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.5, "size_mode": "AUTO"}},
         "3": {"class_type": "FoxHunterVideoTail",
               "inputs": {"video": ["1", 0], "frames": 56, "megapixels": 0.5}},
         # Test the actual Comfy lazy scheduler: an unnecessary LBH call must
@@ -43,7 +43,8 @@ try:
         "4": {"class_type": "FoxHunterAppendVideo",
               "inputs": {"source": ["2", 0], "images": ["3", 1], "audio": ["3", 2],
                          "samples": ["18", 0], "save_handoff": False,
-                         "seam_mode": "STRONG", "check_join": True}},
+                         "seam_mode": "STRONG", "check_join": True,
+                         "color_match": True, "repair_audio": True}},
         "19": {"class_type": "PreviewAny", "inputs": {"source": ["4", 0]}},
         "8": {"class_type": "FoxHunterVideoTail",
               "inputs": {"video": ["1", 0], "frames": 22, "megapixels": 0.6,
@@ -84,11 +85,15 @@ try:
     preview = record["outputs"]["4"]["images"][1]
     assert preview["type"] == "temp" and preview["filename"].endswith(".mp4")
     assert "音声段差" in record["outputs"]["19"]["text"][0]
+    assert "1段目 96×64" in record["outputs"]["19"]["text"][0]
     path = ROOT / "output" / "FoxHunter" / Path(saved["filename"]).name
     assert path.name.startswith("Extend_") and path.suffix == ".mp4"
     count = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
                                      "-show_entries", "stream=nb_frames", "-of", "csv=p=0", str(path)])
     assert int(count) == 21 * 24 + 56 - 22
+    comment = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format_tags=comment",
+                                       "-of", "default=nw=1:nk=1", str(path)], text=True)
+    assert comment.strip() == "FoxHunter01 base=96x64"
     path.unlink()
     print("[foxhunter] CPU LoadVideo -> tail -> lazy LBH gate -> join: 538 frames verified")
     path39 = path.parent / Path(record["outputs"]["9"]["images"][0]["filename"]).name
