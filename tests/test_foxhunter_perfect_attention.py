@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes"))
 from foxhunter_compat.perfect_attention import FoxHunterLoopAttention
+from foxhunter_compat.perfect_sol2 import FoxHunterGenerationAttention, _video_start
 from foxhunter_compat.perfect_accel import FoxHunterFinishAttention, _middle
 from foxhunter_compat.perfect_speed import FinishPolicy, FoxHunterLoopFinishPlan as Plan
 
@@ -35,6 +36,34 @@ class QualityRoutes(unittest.TestCase):
 
 
 class PerfectAttention(unittest.TestCase):
+    def test_generation_selector_and_guards(self):
+        node = FoxHunterGenerationAttention()
+        methods, options = node.INPUT_TYPES()["required"]["method"]
+        self.assertEqual(methods, ["OFF", "Sol-Attn", "Sol-Attn2"])
+        self.assertEqual(options["default"], "OFF")
+        self.assertIs(node.patch(self.model, "OFF", 1.35)[0], self.model)
+        self.assertIs(node.patch(self.model, "Sol-Attn", 1.35)[0], self.clone)
+        self.options["optimized_attention_override"] = object()
+        self.assertIs(node.patch(self.model, "Sol-Attn2", 1.35)[0], self.model)
+        self.options.clear()
+        self.device.type = "cpu"
+        self.assertIs(node.patch(self.model, "Sol-Attn2", 1.35)[0], self.model)
+        self.execute.assert_called_once()
+        for beta in (-.1, float("nan"), 3.1):
+            with self.assertRaises(ValueError):
+                node.patch(self.model, "Sol-Attn2", beta)
+
+    def test_raw_prefix_not_tile_count(self):
+        n = 15266
+        layout = SimpleNamespace(seq_len=n, segments=[
+            (0, 38, "text"), (38, 899, "ref_img"), (899, 1131, "audio"), (1131, n, "video")])
+        self.assertEqual(_video_start(layout, n), 1131)
+        self.assertIsNone(_video_start(layout, n+1))
+        self.assertIsNone(_video_start(None, n))
+        layout.segments.pop()
+        self.assertIsNone(_video_start(layout, n))
+        self.assertIsNone(_video_start(SimpleNamespace(seq_len=100, segments=[(5, 100, "video")]), 100))
+
     def setUp(self):
         self.node = FoxHunterLoopAttention()
         self.options = {}

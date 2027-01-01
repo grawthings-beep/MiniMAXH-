@@ -1,4 +1,14 @@
-ARG PYTORCH_IMAGE=pytorch/pytorch:2.9.1-cuda12.8-cudnn9-runtime@sha256:7b324d212a4450795b49edba9949b7cdc72429148a64e974334bfe5774d51385
+ARG PYTORCH_IMAGE=pytorch/pytorch:2.10.0-cuda12.8-cudnn9-runtime@sha256:b85566342b86d13a67712e9315d40cdc2dad7f8d86df1aff3831f80835edbcca
+
+# Compile once, without a GPU. The SM120a kernels use a C ABI and static
+# CUDART, so the same CUDA 12.8 build serves both runtime images.
+FROM nvidia/cuda:12.8.1-base-ubuntu22.04@sha256:e869de8a68e95272e51c4c7071b1d39941aaab707f9bc051a99062a3791448b1 AS sol2
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl g++ python3 cuda-nvcc-12-8=12.8.93-1 cuda-cccl-12-8 \
+    && rm -rf /var/lib/apt/lists/*
+COPY scripts/build_foxhunter_sol2.sh scripts/foxhunter_sol2_prebuilt.py /build/
+RUN bash /build/build_foxhunter_sol2.sh
+
 FROM ${PYTORCH_IMAGE}
 
 ARG COMFYUI_COMMIT=4d64a8bc072b81c9b47321789b4d83fb7348ae2a
@@ -58,6 +68,10 @@ RUN base=https://raw.githubusercontent.com/LBH-123-AI/Comfyui_Minimax_h3_latent_
 
 COPY scripts/install_foxhunter_anime.sh /opt/minimax-h3/scripts/install_foxhunter_anime.sh
 RUN bash /opt/minimax-h3/scripts/install_foxhunter_anime.sh
+
+COPY --from=sol2 /out/foxhunter_sol2/ /opt/ComfyUI/foxhunter_sol2/
+# Bind the exported C signatures without initializing a GPU or invoking nvcc.
+RUN PYTHONPATH="${COMFYUI_ROOT}" python -c 'from foxhunter_sol2 import load, attention, api; assert callable(load) and callable(attention); [api.library(name) for name in ("prep", "core", "dense_core")]'
 
 COPY . /opt/minimax-h3
 RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \

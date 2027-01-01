@@ -35,7 +35,7 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
     add(39, "FoxHunterLoopFinishPlan", "⑦ 仕上げ速度  ·  A / B / C 共通", 245,
         ["Standard / 標準 · 2 steps", True, 0.25],
         ["SIGMAS", "refine:BOOLEAN", "compact:BOOLEAN", "attention:FOX_FINISH_POLICY", "optimized:BOOLEAN"])
-    add(5, "MarkdownNote", "比較の手順", 660, [
+    add(5, "MarkdownNote", "比較の手順", 750, [
         "**A** 元絵から動かし、動いている部分を音ごと使って一周を生成。\n\n"
         "**B** 元絵は外見の参照のみ。開始と終了を固定せず循環生成。\n\n"
         "**C** 映像・音声の時間軸を円にして生成。Bと同じく先頭は固定しない。\n\n"
@@ -48,6 +48,7 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         "いずれも4ステップ、重要3層は通常精度。非対応時は通常処理。\n\n"
         "同じPodで③ fixedのまま⑦だけ変更。キャッシュが残っていれば同じ生成結果で比較可能。"
         "⑧ upscale OFFなら全モードで拡大・再描画なし。\n\n"
+        "本生成のAttentionは右の別設定。Sol-Attn2はRTX 5090 / PRO 6000（SM120）用。非対応時は従来Sparseまたは通常。\n\n"
         "3方式共通は最長12.75秒。5秒・13.5秒はA専用、14.875秒はB/C専用（実験）。"
         "長尺は0.35MPから。画質は右端の完成版で確認。"])
     column("02   /   演出と共通モデル", 568, "#237561")
@@ -61,8 +62,8 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
     connect(7, model=6)
     add(8, "MiniMaxH3SigmaShift", "映像 / 音声 Shift", 120, [12, preset.audio_shift], ["MODEL"], ["model:MODEL"])
     connect(8, model=7)
-    add(40, "FoxHunterLoopAttention", "生成用Sparse  ·  任意 / 仕上げは⑦で設定", 106,
-        [False], ["MODEL"], ["model:MODEL"])
+    add(40, "FoxHunterGenerationAttention", "生成用Sparse  ·  本生成のみ / 仕上げは⑦", 130,
+        ["OFF", 1.35], ["MODEL"], ["model:MODEL"])
     connect(40, model=8)
     add(9, "CLIPLoader", "Qwen3-VL", 141, [CLIP, "minimax", "default"], ["CLIP"])
     add(10, "VAELoader", "Video VAE", 92, ["minimax_h3_video_vae_int8_convrot.safetensors"], ["VAE"])
@@ -175,7 +176,7 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         if save:
             wire((48, 1), key, "loop_count")
             wire((33, 2), key, "filename_prefix")
-    return dict(id="e45d6955-b8b3-4ec2-8742-6914c5966a12", revision=5, version=0.4,
+    return dict(id="e45d6955-b8b3-4ec2-8742-6914c5966a12", revision=6, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links),
                 extra={"VHS_KeepIntermediate": False, "ds": {"scale": 0.76, "offset": [35, 45]}})

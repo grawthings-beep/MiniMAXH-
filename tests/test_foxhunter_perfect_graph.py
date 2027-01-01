@@ -104,7 +104,8 @@ class PerfectGraph(unittest.TestCase):
         self.assertEqual(self.api["38"]["inputs"], {"model": ["41", 0], "conditioning": ["37", 0]})
         self.assertEqual(self.nodes[41]["type"], "FoxHunterFinishAttention")
         self.assertEqual(self.api["41"]["inputs"], {"model": ["8", 0], "policy": ["39", 3]})
-        self.assertEqual(self.nodes[40]["widgets_values"], [False])
+        self.assertEqual(self.nodes[40]["type"], "FoxHunterGenerationAttention")
+        self.assertEqual(self.nodes[40]["widgets_values"], ["OFF", 1.35])
         self.assertEqual(self.api["40"]["inputs"], {"model": ["8", 0]})
         for key in ("15", "16", "21", "22", "28"):
             self.assertEqual(self.api[key]["inputs"]["model"], ["40", 0])
@@ -147,8 +148,10 @@ class PerfectGraph(unittest.TestCase):
 
     def test_batch(self):
         self.assertEqual(resolve_mode(self.api), "bridge")
+        self.api["40"]["inputs"].update(method="Sol-Attn2", beta=1.35)
         for mode in PERFECT:
             api = build_prompt(self.api, "a.png", "hello", "stem", mode=mode)
+            self.assertEqual(api["40"]["inputs"], {"model": ["8", 0], "method": "Sol-Attn2", "beta": 1.35})
             self.assertNotIn("36", api)
             self.assertEqual(api["1"]["inputs"]["image"], "a.png")
             self.assertEqual(api["2"]["inputs"]["prompt"], "hello")

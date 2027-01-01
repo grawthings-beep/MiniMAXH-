@@ -64,6 +64,76 @@ def main():
         assert "attention" not in replace(args, {"original_block": lambda x: x})
     print("[foxhunter] 04 CPU: sparse patch routing, exact conditioning sinks and circular hooks OK")
     check_quality(original, dit, layout, img)
+    check_sol2(original, dit, layout, img, loop)
+
+
+def check_sol2(original, dit, layout, img, loop):
+    """Use the pinned H3 patcher, PackedLayout and RoPE; stub only the Blackwell backend."""
+    import torch
+    from comfy.ldm.minimax.model import Attention, rope_rotation_table
+    from comfy.patcher_extension import WrappersMP
+    from foxhunter_compat import perfect_sol2 as sol2
+
+    def kernel(q, k, v, beta, *, prefix):
+        assert beta == 1.35 and prefix == 67
+        for t in (q, k, v):
+            assert t.shape == (1, tokens, 2, 128) and t.dtype == h.dtype
+            assert t.is_contiguous() and t.data_ptr() % 16 == 0
+        return torch.zeros_like(q)
+
+    dit.blocks = [SimpleNamespace(attn=SimpleNamespace(head_dim=128, heads=56)) for _ in range(50)]
+    node = sol2.FoxHunterGenerationAttention()
+    with (patch.object(torch.cuda, "get_device_capability", return_value=(8, 9)),
+          patch.object(sol2, "_load_kernel") as load,
+          patch.object(sol2.FoxHunterLoopAttention, "patch", return_value=(original,)) as legacy):
+        assert node.patch(original, "Sol-Attn2", 1.35)[0] is original
+        legacy.assert_called_once_with(original, True)
+        load.assert_not_called()
+    with (patch.object(torch.cuda, "get_device_capability", return_value=(12, 0)),
+          patch.object(sol2, "_load_kernel", return_value=kernel)):
+        model, = node.patch(original, "Sol-Attn2", 1.35)
+    assert model is not original and "patches_replace" not in original.model_options["transformer_options"]
+    circular, = loop.MiniMaxH3Loop().patch(model, 1, 2, True)
+    assert circular.get_all_wrappers(WrappersMP.DIFFUSION_MODEL)
+    assert circular.get_all_wrappers(WrappersMP.SAMPLER_SAMPLE)
+    opts = circular.model_options["transformer_options"]
+    opts["minimax_h3_layout"] = layout
+    blocks = opts["patches_replace"]["dit"]
+    for sigma in (1.0, 0.5):
+        opts["sigmas"] = torch.tensor([sigma])
+        for idx in range(50):
+            opts["block_index"] = idx
+            args = dict(img=img, layout=layout, rope_freqs=True, transformer_options=opts)
+            route = blocks["double_block", idx](args, {"original_block": lambda x: x})
+            expected = sigma == 0.5 and idx not in (0, 1, 45, 48, 49)
+            assert ("attention" in route) == expected, (sigma, idx)
+            if expected and idx == 2:
+                with patch.object(sol2, "_attention") as dispatch:
+                    route["attention"](img, True, opts)
+                    assert dispatch.call_args.args[3:] == (kernel, 1.35, layout.segments[-1][0])
+
+    # Exercise the real CPU projection, norm, partial RoPE, and prefix BF16 backfill.
+    # A zero-valued kernel makes any accidental overwrite of video rows visible.
+    tokens, prefix = 8195, 67
+    attn = Attention(8, 2, 128, 1e-5, dtype=torch.bfloat16, operations=torch.nn).requires_grad_(False)
+    h = torch.randn(tokens, 8, dtype=torch.bfloat16)
+    rope = rope_rotation_table(torch.randn(tokens, 32), h.dtype)
+
+    def failed(*args, **kwargs):
+        raise RuntimeError("Sol2 test launch failure")
+
+    with torch.inference_mode():
+        result = sol2._attention(attn, h, rope, kernel, 1.35, prefix)
+        assert result.shape == h.shape and result.dtype == h.dtype
+        assert result[:prefix].isfinite().all() and result[:prefix].abs().sum() > 0
+        assert not result[prefix:].count_nonzero()
+        try:
+            sol2._attention(attn, h, rope, failed, 1.35, prefix)
+        except RuntimeError as error:
+            assert str(error) == "Sol2 test launch failure"
+        else:
+            raise AssertionError("Sol-Attn2 launch failure was swallowed")
+    print("[foxhunter] 04 CPU: Sol-Attn2 routing, H3 QKV + RoPE, prefix backfill and failure propagation OK")
 
 
 def check_quality(original, dit, layout, img):

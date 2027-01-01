@@ -17,6 +17,7 @@ from .perfect_reference import FoxHunterPerfectReference
 from .perfect_speed import FoxHunterLoopPreset, FoxHunterLoopFinishPlan
 from .perfect_accel import FoxHunterFinishAttention
 from .perfect_attention import FoxHunterLoopAttention
+from .perfect_sol2 import FoxHunterGenerationAttention
 from .refine import FoxHunterRefineSigmas, FoxHunterUpscaleChoice, FoxHunterUpscale
 from .swap import FoxHunterSwapClip, FoxHunterSwapPrompt
 
@@ -90,6 +91,7 @@ NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
                        "FoxHunterLoopFinishPlan": FoxHunterLoopFinishPlan,
                        "FoxHunterFinishAttention": FoxHunterFinishAttention,
                        "FoxHunterLoopAttention": FoxHunterLoopAttention,
+                       "FoxHunterGenerationAttention": FoxHunterGenerationAttention,
                        "FoxHunterRefineSigmas": FoxHunterRefineSigmas,
                        "FoxHunterUpscaleChoice": FoxHunterUpscaleChoice,
                        "FoxHunterUpscale": FoxHunterUpscale,

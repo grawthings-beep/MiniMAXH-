@@ -56,7 +56,7 @@ AACの端の挙動は検査対象外。3周保存して途中の2か所とファ
 | Quality Accelerated | 全域を参照するCK INT8。重要3層は通常精度 | 4区間 × 107枚 × 4 |
 | Quality Hybrid | 2・3ステップ目のみSol-Attn（tau 1.0）。重要3層は通常精度 | 4区間 × 107枚 × 4 |
 
-新しい2モードはPod起動時に作成する04（revision 5）の⑦で選ぶ。古い保存済み04には
+新しい2モードはPod起動時に作成する04（revision 5以降）の⑦で選ぶ。古い保存済み04には
 高速化用の配線がないため、再度ワークフロー一覧から開く。比較は③ fixed・⑧ upscale ONで、
 ⑦だけを Quality → Quality Accelerated → Quality Hybrid と切り替える。
 初回生成、再描画の範囲、重複幅、解像度は同じ。Attentionの数値は変わるため画素一致は保証しない。
@@ -79,7 +79,23 @@ Acceleratedが `CK_INT8=188 Sol=0 PyTorch=12`、Hybridが `CK_INT8=0 Sol=94 PyTo
 
 ⑦の `sparse` は標準の再描画用。ComfyUIのBlockSparseAttentionを追加学習不要のSol-Attnで使用し、
 元絵・テキスト・音声への参照を保護。非対応時は `Sparse bypass` と表示し通常処理を使用。
-生成用Sparseは別スイッチ（初期OFF）。ONにすると元のループも再生成されるので、仕上げ比較中は変更しない。
+生成用Sparseは別設定（初期OFF）。変更すると元のループも再生成されるので、仕上げ比較中は変更しない。
+
+### 04の本生成でSol-Attn2を試す（revision 6）
+
+新しいPodのワークフロー一覧から `04_FoxHunter_Perfect_Loop.json` を開く。保存済みの旧版は旧スイッチのまま。
+「02 / 演出と共通モデル」の **生成用Sparse** で `method = Sol-Attn2`、`beta = 1.35` から試す。
+A/B/C・一括生成に共通で、⑧のupscaleがOFFでも有効。⑦・00・01には適用しない。
+同じseed・元絵・尺・MPで `OFF`、従来の `Sol-Attn` と比較する。近似計算なので出力は変わり得る。
+
+- 対象はRTX 5090 / RTX PRO 6000 BlackwellなどSM120。cu128・cu130ともにPyTorch 2.10、
+  [NVlabsの固定版](https://github.com/NVlabs/Sana/tree/03bd0029455e1295cd9055352c7ea67bc2adfb9d/techniques/sparse_backends/sol_attn2/sm120)
+  をビルド時にコンパイル済み。環境変数やPod側での追加インストールは不要。
+- 先頭20%のスケジュールと層0・1・45・48・49は通常処理。BF16・12,288トークン以上の対象層だけで使用。
+  テキスト・画像・音声の先頭区間はK/V選択に含め、その区間の出力行をBF16の全参照で再計算する。
+- ログの `Sol-Attn2 ready` は準備完了のみ。実行時は `Sol-Attn2 active`、終了時は `Sol-Attn2 calls=...` で確認。
+  対象外GPUでは従来のSol-Attnを試し、使えなければ通常処理。既存パッチとの競合時は上書きしない。
+  OOMや実行中のカーネルエラーは隠さない。高速化・VRAM節約は保証されない。
 環境変数は変更不要。80GB機で起動オプションを比較するならPod単位で
 `COMFYUI_ARGS="--vram-headroom 2 --disable-fast-disk"`。Dynamic VRAM有効時には固定版の
 ComfyUIでは `--lowvram` は無効なので、外すことによる高速化は想定しない。
