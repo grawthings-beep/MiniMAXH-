@@ -72,7 +72,7 @@ class FoxHunterTests(unittest.TestCase):
                     self.assertEqual(nested["BasicScheduler"], ["simple", steps, 1])
                     self.assertEqual(nested["INTConstant"], [steps])
                     self.assertEqual(nested["KSamplerSelect"], ["euler"])
-                    self.assertEqual(len(n[554]["widgets_values"][0]["loras"]), 4 if mode == "all" else 1)
+                    self.assertEqual(len(n[554]["widgets_values"][0]["loras"]), 7 if mode == "all" else 1)
                     self.assertEqual(seed["links"], self.workflow["links"])
             ext = build_extend(key)
             n = {node["id"]: node["widgets_values"] for node in ext["nodes"]}
@@ -96,8 +96,19 @@ class FoxHunterTests(unittest.TestCase):
                              download_groups(original)["ranges"]["files"])
             self.assertEqual(manifest["total_bytes"], original["total_bytes"])
             extras = manifest["optional_loras"]
-            self.assertEqual(sum(f["size"] for f in extras), 265561568)
-            self.assertEqual(len(extras), 3)
+            self.assertEqual(sum(f["size"] for f in extras), 753360376)
+            self.assertEqual(len(extras), 6)
+            for item, (version, name, digest) in zip(extras[3:], [
+                ("2834417/3268303", "HMNSFW-AIO-V2.5.safetensors",
+                 "a07732a84fd733085eb5d910f602f918fa7a3658117116927e4329f5951a9d2d"),
+                ("2880033/3255024", "ass_jiggle_H3_i2v_v1.0.safetensors",
+                 "384ae177b1545b2d5782420de12395d9ec50455b9f245965b7b28be4c7e12273"),
+                ("1707303/3378450", "h3_base_dildo_v1.0_9250.safetensors",
+                 "7225366303616fb9cd432c3e3d2fcca7878cc4768c6fb1f6d0131e2f47939051"),
+            ]):
+                self.assertTrue(item["source_url"].endswith(f"/{version}/{name}"))
+                self.assertEqual(item["path"], f"loras/MINIMAX/{name}")
+                self.assertEqual(item["sha256"], digest)
             for item in extras:
                 self.assertTrue(item["verify_sha256"])
                 self.assertRegex(item["sha256"], r"^[a-f0-9]{64}$")
@@ -107,10 +118,10 @@ class FoxHunterTests(unittest.TestCase):
             nodes = {n["id"]: n for n in workflow["nodes"]}
             rows = nodes[554]["widgets_values"][0]["loras"]
             self.assertEqual(["loras/" + r["name"] for r in rows[1:]], [f["path"] for f in extras])
-            self.assertEqual([r["on"] for r in rows], [False, False, False, False])
-            self.assertEqual([r["sm"] for r in rows], [0.5, -1.0, 0.6, 0.6])
+            self.assertFalse(any(r["on"] for r in rows))
+            self.assertEqual([r["sm"] for r in rows], [0.5, -1.0, 0.6, 0.6, 0.6, 0.8, 1.0])
             self.assertTrue(all(r["sm"] == r["sc"] for r in rows))
-            self.assertEqual(len({r["id"] for r in rows}), 4)
+            self.assertEqual(len({r["id"] for r in rows}), len(rows))
             self.assertEqual(workflow["links"], self.workflow["links"])
         for mode in ("swap", "anime"):
             self.assertEqual(select(mode), select(mode, extra_loras="1"))
@@ -173,7 +184,7 @@ class FoxHunterTests(unittest.TestCase):
 
     def test_optional_403_and_wrong_hash_skip_only_failed_rows(self):
         manifest = select("all", extra_loras="1")
-        first, furry, last = manifest["optional_loras"]
+        first, furry, *_, last = manifest["optional_loras"]
         with tempfile.TemporaryDirectory() as tmp, patch("download_foxhunter_models.subprocess.run") as run:
             root = Path(tmp)
             run.side_effect = subprocess.CalledProcessError(22, "HTTP 403")

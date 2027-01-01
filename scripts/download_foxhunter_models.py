@@ -100,7 +100,8 @@ def main() -> None:
             path.write_text(json.dumps(group), encoding="utf-8")
             env = dict(os.environ, MODEL_MANIFEST=str(path), COMFYUI_MODEL_DIR=str(args.root))
             jobs[label] = subprocess.Popen(["bash", str(scripts / "download_models.sh")], env=env)
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        # One worker for private files and up to six simultaneous optional LoRAs.
+        with ThreadPoolExecutor(max_workers=7) as pool:
             private = pool.submit(download_private, manifest, args.root)
             extras = [pool.submit(optional_lora, f, args.root) for f in manifest.get("optional_loras", [])]
             status = {name: job.wait() for name, job in jobs.items()}

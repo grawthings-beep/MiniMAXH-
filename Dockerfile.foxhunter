@@ -79,6 +79,10 @@ RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \
       H3_FOXHUNTER_MODE=base H3_FOXHUNTER_MODEL=singularity-v3-turbo H3_FOXHUNTER_EXTRA_LORAS=1 MINIMAX_H3_ENTRYPOINT_SMOKE=1 \
       /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
     && grep -Fq 'CUMSLIDER_LG_H3.safetensors' "${COMFYUI_ROOT}/user/default/workflows/00_FoxFur_Seed_Hunter_v3.json" \
+    && for lora in HMNSFW-AIO-V2.5.safetensors ass_jiggle_H3_i2v_v1.0.safetensors h3_base_dildo_v1.0_9250.safetensors; do \
+         grep -Fq "$lora" "${COMFYUI_ROOT}/user/default/workflows/00_FoxFur_Seed_Hunter_v3.json" || exit 1; \
+         grep -Fq "$lora" "${COMFYUI_ROOT}/user/default/workflows/04_FoxHunter_Perfect_Loop.json" || exit 1; \
+       done \
     && grep -Fq 'TurboFusion8s_pruned_int8_convrot.safetensors' "${COMFYUI_ROOT}/user/default/workflows/01_FoxHunter_Extend_AB.json" \
     && ACCEPT_MINIMAX_H3_LICENSE=1 MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY=1 \
       H3_FOXHUNTER_MODE=all H3_FOXHUNTER_MODEL=singularity-v3-raw MINIMAX_H3_ENTRYPOINT_SMOKE=1 \

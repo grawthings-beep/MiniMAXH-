@@ -166,8 +166,8 @@ H3_ANIME_MODEL=i2v
   as the beta5 default; treat output quality as experimental until rendered.
 - Qwen3-VL NVFP4 encoder, INT8 video VAE, FP32 audio VAE, and
   `MysticXXX_MMH3-V5-ref2va.safetensors` from the requested private
-  `uwgm/illustrious` repository. Mystic V5 is enabled at 0.5 strength in the
-  visible Pixaroma LoRA loader. The first pass is Euler/simple at 8 steps,
+  `uwgm/illustrious` repository. Mystic V5 starts OFF in 00 and ON at 0.5
+  in 04. The first pass is Euler/simple at 8 steps,
   with video/audio sigma shifts 12/7 per the Eros beta5 creator's guidance.
 - LBH 2D and 3D latent upscalers v1 BF16, TAE preview weights, and RIFE v4.26 weights.
   LBH moved the same v1 weights to a versioned folder, so the saved widget is
@@ -264,19 +264,38 @@ RunPod examples: `runpod-template.foxhunter-community-cu128.example.json` and
 ガイドは画像の強制置換ではないため、姿勢や動きの速度、音の内容、再生アプリ側の周回の間まで
 完全に一致する保証はない。延長・Dialogue専用モードとは併用しない。
 
-## 00 — 追加LoRAセット（任意）
+## 00・01・04 — 追加LoRAセット（任意）
 
-`H3_FOXHUNTER_EXTRA_LORAS=1` で `base` / `all` の起動時に3本（計265,561,568 bytes）を
+`H3_FOXHUNTER_EXTRA_LORAS=1` で `base` / `all` の起動時に6本（計753,360,376 bytes）を
 `models/loras/MINIMAX/` へ並列取得する。配布先は `manifests/foxhunter_extra_loras.json`。
-`MODEL_VERIFY=size` でもこの3本はSHA256必須。全て固定版のHugging Faceから取得し、
-取得・照合に失敗した行だけを00から外して起動する（ログは `skipping optional LoRA`）。
+`MODEL_VERIFY=size` でもこの6本はSHA256必須。全て固定版のHugging Faceから取得し、
+取得・照合に失敗した行だけを00・04から外して起動する。ログは成功時 `optional LoRA ready`、
+失敗時 `skipping optional LoRA`。この6本にCivitAIトークンは不要。
 再起動時には検証済みの必須ファイルを除いた残り容量＋8 GiBで判定する。
 必須モデルやMystic V5の取得失敗時は従来どおり起動を停止する。
 不要なら未指定または `0` に戻す（既存ファイルは削除しない）。`anime` / `swap` 単独では対象外。
 
-配布版00を開き直し、`LoRAs (Applies to both Stage 1 and Stage 2)` で使う行だけONにする。
-Mystic V5 は従来どおり 0.5 / ON。追加行は LG Slider v1.0 (-1.0)、Furry Physics
-REF2VA v1.5 (0.6)、HMPenis v2.0 (0.6) で全て初期OFF。保存済みのグラフには自動追加されない。
+新しいPodで配布版を開き直す。保存済みグラフや古いタブには追加されない。
+
+- **00**：`LoRAs (Applies to both Stage 1 and Stage 2)`（#554）で使う行だけON。Mystic V5は初期OFF。
+- **01**：⑤（#19、初期表示は Mystic V5）の `lora_name` で `MINIMAX/` 内から1本を選び、
+  `strength_model` を0から変更。00の選択は引き継がない。
+- **04**：⑤「LoRA選択」はA/B/C共通。Mystic V5は0.5で初期ON。単体比較ではこれもOFFにする。
+
+追加行は全て初期OFF。既存のLG Slider v1.0 (-1.0)、Furry Physics REF2VA v1.5 (0.6)、
+HMPenis v2.0 (0.6) の設定は変更なし。新規3本の強度は比較の出発点で、効果を保証するものではない。
+
+| 配布元・対象版 | ファイル名 | 開始強度 | 試し方 |
+|---|---|---:|---|
+| [HMNSFW AIO V2.5](https://civitai.red/models/2834417/hmnsfw-aio-sex-lora?modelVersionId=3268303) | `HMNSFW-AIO-V2.5.safetensors` | 0.6 | 作者の目安は0.5〜0.9。I2Vから。V2や最新版とは別。 |
+| [H3 Ass Jiggle I2V v1.0](https://civitai.red/models/2880033/h3-ass-jiggle-i2v?modelVersionId=3255024) | `ass_jiggle_H3_i2v_v1.0.safetensors` | 0.8 | FL2VA/I2V向け。00で `<Picture 1> is FIRST FRAME` をON。作者の目安は0.8〜1.0。 |
+| [Solo Dildo v1.0-H3](https://civitai.red/models/1707303/solo-dildo?modelVersionId=3378450) | `h3_base_dildo_v1.0_9250.safetensors` | 1.0 | 作者のテスト値は1.0、推奨モデルは10ErosMax。同ページの別モデル用設定と混ぜない。 |
+
+まず00で画像・Seed・本文・尺を固定し、アップスケールを切った状態で全OFF→1本だけONを比較する。
+顔や画風が変わるなら0.1ずつ下げる。弱い場合も一度に変えるのは強度か本文の片方だけ。
+00・04はトリガーを本文に自動挿入しない。V2.5とSoloの指定H3版にはAPIの登録語なし。
+Jiggleは[指定版の trainedWords](https://civitai.com/api/v1/model-versions/3255024)から
+動きに合う表現を選び、動作の原因と一緒に本文へ書く。ファイル名やLoRAタグを本文へ入れる必要はない。
 
 ## 00 — Legacyの2段目と共通の引き継ぎ
 

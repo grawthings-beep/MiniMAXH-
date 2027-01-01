@@ -19,5 +19,26 @@
     "size": 77580008,
     "sha256": "017dd1adddc1be3ec0605dd2e7de97138eb2c6c6ba24be402cf47f103ac1f1b3",
     "source_url": "https://huggingface.co/Sentinel7/h3/resolve/1bd061f9b6259f2cb822b0336d645d41e86a71e4/2849923/3247473/PenisV2_minimax-h3_epoch60.safetensors"
+  },
+  {
+    "path": "loras/MINIMAX/HMNSFW-AIO-V2.5.safetensors",
+    "strength": 0.6,
+    "size": 86040232,
+    "sha256": "a07732a84fd733085eb5d910f602f918fa7a3658117116927e4329f5951a9d2d",
+    "source_url": "https://huggingface.co/Sentinel7/h3/resolve/1bd061f9b6259f2cb822b0336d645d41e86a71e4/2834417/3268303/HMNSFW-AIO-V2.5.safetensors"
+  },
+  {
+    "path": "loras/MINIMAX/ass_jiggle_H3_i2v_v1.0.safetensors",
+    "strength": 0.8,
+    "size": 246648272,
+    "sha256": "384ae177b1545b2d5782420de12395d9ec50455b9f245965b7b28be4c7e12273",
+    "source_url": "https://huggingface.co/Sentinel7/h3/resolve/1bd061f9b6259f2cb822b0336d645d41e86a71e4/2880033/3255024/ass_jiggle_H3_i2v_v1.0.safetensors"
+  },
+  {
+    "path": "loras/MINIMAX/h3_base_dildo_v1.0_9250.safetensors",
+    "strength": 1.0,
+    "size": 155110304,
+    "sha256": "7225366303616fb9cd432c3e3d2fcca7878cc4768c6fb1f6d0131e2f47939051",
+    "source_url": "https://huggingface.co/Sentinel7/h3/resolve/1bd061f9b6259f2cb822b0336d645d41e86a71e4/1707303/3378450/h3_base_dildo_v1.0_9250.safetensors"
   }
 ]
