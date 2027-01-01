@@ -96,12 +96,14 @@ class PerfectGraph(unittest.TestCase):
         self.assertEqual(self.nodes[7]["type"], "PixaromaLoraLoader")
         self.assertEqual(self.nodes[13]["widgets_values"][-1], "max")
         self.assertEqual(self.nodes[37]["widgets_values"], [True, 1.0])
-        self.assertEqual(self.nodes[35]["widgets_values"], [True, False, True, True])
-        preset = NODE_CLASS_MAPPINGS["FoxHunterLoopPreset"]
+        self.assertEqual(self.nodes[35]["widgets_values"], [True, False, True, True, False])
+        self.assertEqual(self.nodes[39]["type"], "FoxHunterLoopFinishPlan")
+        preset = NODE_CLASS_MAPPINGS[self.nodes[39]["type"]]
         self.assertEqual(self.nodes[39]["widgets_values"], [preset.STANDARD, True, .25])
         self.assertEqual(self.nodes[34]["widgets_values"]["crf"], 12)
         self.assertEqual(self.api["38"]["inputs"], {"model": ["41", 0], "conditioning": ["37", 0]})
-        self.assertEqual(self.api["41"]["inputs"], {"model": ["8", 0], "enabled": ["39", 3]})
+        self.assertEqual(self.nodes[41]["type"], "FoxHunterFinishAttention")
+        self.assertEqual(self.api["41"]["inputs"], {"model": ["8", 0], "policy": ["39", 3]})
         self.assertEqual(self.nodes[40]["widgets_values"], [False])
         self.assertEqual(self.api["40"]["inputs"], {"model": ["8", 0]})
         for key in ("15", "16", "21", "22", "28"):
@@ -109,7 +111,7 @@ class PerfectGraph(unittest.TestCase):
         self.assertEqual(self.api["35"]["inputs"], {
             "images": ["33", 0], "audio": ["33", 1], "vae": ["10", 0], "audio_vae": ["11", 0],
             "noise": ["4", 0], "guider": ["38", 0], "sampler": ["12", 0], "sigmas": ["39", 0],
-            "refine": ["39", 1], "compact": ["39", 2]})
+            "refine": ["39", 1], "compact": ["39", 2], "optimized": ["39", 4]})
         self.assertEqual(self.api["8"]["inputs"]["model"], ["7", 0])
         self.assertEqual(self.api["7"]["inputs"]["model"], ["6", 0])
 

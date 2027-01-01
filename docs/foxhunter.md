@@ -53,8 +53,26 @@ AACの端の挙動は検査対象外。3周保存して途中の2か所とファ
 | Fast / 高速 | なし。拡大のみ | 0 |
 | Standard / 標準（初期値） | 2 steps、対応GPUでSparse | 3区間 × 90枚 × 2 |
 | Quality / 最高画質 | 従来の4 steps、通常Attention | 4区間 × 107枚 × 4 |
+| Quality Accelerated | 全域を参照するCK INT8。重要3層は通常精度 | 4区間 × 107枚 × 4 |
+| Quality Hybrid | 2・3ステップ目のみSol-Attn（tau 1.0）。重要3層は通常精度 | 4区間 × 107枚 × 4 |
 
-元絵の参照と音声は3モード共通。再描画の開始σは0.25。顔が変わる場合は⑦の `denoise` を0.20に下げる。
+新しい2モードはPod起動時に作成する04（revision 5）の⑦で選ぶ。古い保存済み04には
+高速化用の配線がないため、再度ワークフロー一覧から開く。比較は③ fixed・⑧ upscale ONで、
+⑦だけを Quality → Quality Accelerated → Quality Hybrid と切り替える。
+初回生成、再描画の範囲、重複幅、解像度は同じ。Attentionの数値は変わるため画素一致は保証しない。
+目や髪の細部、動く輪郭のちらつき、周回時の色差は右端の完成版で比較する。
+
+両モードは50層のうち45・48・49番（0始まり）をPyTorchの通常精度に保つ。
+Hybridは実際の開始σの75%と50%だけが対象。⑦のsparseスイッチには依存しない。
+推奨は `foxhunter-fast-cu130`。非対応GPUやCUDAバックエンド無効時（固定版のcu128等）は
+`bypass` と理由を記録し、通常のQualityのAttentionを使用。VAEの重複削減と不要な
+CPU転送の省略はこの場合も独立して動く。標準H3の因果VAEで17枚単位の尺のときだけ
+重複を削減し、適用時は `VAE encode: ... shared=True` と表示する。
+通常のEulerで全層が対応した場合、1区間の `attention calls` は
+Acceleratedが `CK_INT8=188 Sol=0 PyTorch=12`、Hybridが `CK_INT8=0 Sol=94 PyTorch=106`。
+短い系列・非対応の型や形状ではPyTorchの回数が増えることがある。
+
+元絵の参照と音声は5モード共通。再描画の開始σは0.25。顔が変わる場合は⑦の `denoise` を0.20に下げる。
 前後を反対側から補い、同一フレーム同士だけを重ねてつなぐ。高速・標準は区間を均等化し、
 標準では映像VAE用の前後各17フレームを再描画から除外。対応する音声区間は固定し、出力は元の1周を使用。
 処理量の差は実時間の比ではない。`[foxhunter 04] refined window` と `finish before RIFE` で比較する。

@@ -1,4 +1,6 @@
 """04: keep finish settings downstream of the completed 24 fps loop."""
+from typing import NamedTuple
+
 from .refine import FoxHunterRefineSigmas
 
 
@@ -29,6 +31,28 @@ class FoxHunterLoopPreset:
         # entire resampling branch, including noise creation and audio VAE.
         sigmas, = FoxHunterRefineSigmas().schedule(None, 4 if quality else 2, denoise)
         return sigmas, preset != self.FAST, not quality, sparse and preset == self.STANDARD
+
+
+class FinishPolicy(NamedTuple):
+    mode: str
+    sparse: bool
+    sigma: float
+
+
+class FoxHunterLoopFinishPlan(FoxHunterLoopPreset):
+    """New schema: old saved presets have no wire for a mixed attention policy."""
+    ACCELERATED = "Quality Accelerated / 4 steps · CK INT8"
+    HYBRID = "Quality Hybrid / 4 steps · Sol 2+3"
+    PRESETS = (*FoxHunterLoopPreset.PRESETS, ACCELERATED, HYBRID)
+    RETURN_TYPES = ("SIGMAS", "BOOLEAN", "BOOLEAN", "FOX_FINISH_POLICY", "BOOLEAN")
+    RETURN_NAMES = ("sigmas", "refine", "compact", "attention", "optimized")
+
+    def choose(self, preset, sparse=True, denoise=0.25):
+        optimized = preset in (self.ACCELERATED, self.HYBRID)
+        # Both optimized modes retain Quality's full windows, overlap and schedule.
+        sigmas, refine, compact, standard_sparse = super().choose(
+            self.QUALITY if optimized else preset, sparse, denoise)
+        return sigmas, refine, compact, FinishPolicy(preset, standard_sparse, denoise), optimized
 
 
 def window_plan(frames, compact=False):

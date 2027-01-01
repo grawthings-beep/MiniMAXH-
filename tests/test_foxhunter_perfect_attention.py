@@ -7,6 +7,31 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes"))
 from foxhunter_compat.perfect_attention import FoxHunterLoopAttention
+from foxhunter_compat.perfect_accel import FoxHunterFinishAttention, _middle
+from foxhunter_compat.perfect_speed import FinishPolicy, FoxHunterLoopFinishPlan as Plan
+
+
+class QualityRoutes(unittest.TestCase):
+    def test_unavailable_device_and_conflicting_patches(self):
+        for mode in (Plan.ACCELERATED, Plan.HYBRID):
+            policy = FinishPolicy(mode, False, .25)
+            for device, opts in [("cpu", {}), ("cuda", {"optimized_attention_override": object()}),
+                                 ("cuda", {"patches_replace": {"dit": {("double_block", 7): object()}}})]:
+                model = SimpleNamespace(load_device=SimpleNamespace(type=device),
+                                        model_options={"transformer_options": opts})
+                self.assertIs(FoxHunterFinishAttention().patch(model, policy)[0], model)
+
+    def test_only_intermediate_steps_at_any_denoise(self):
+        for sigma in (.02, .20, .25, .35, .50):
+            self.assertEqual([_middle(sigma * s / 4, sigma) for s in (4, 3, 2, 1, 0)],
+                             [False, True, True, False, False])
+
+    def test_unmodified_legacy_modes(self):
+        model = object()
+        for mode, enabled in [(Plan.QUALITY, False), (Plan.STANDARD, True), (Plan.FAST, False)]:
+            with patch.object(FoxHunterLoopAttention, "patch") as original:
+                FoxHunterFinishAttention().patch(model, FinishPolicy(mode, enabled, .25))
+                original.assert_called_once_with(model, enabled)
 
 
 class PerfectAttention(unittest.TestCase):

@@ -29,7 +29,27 @@ class _WindowNoise:
         return NestedTensor([self.ring.index_select(2, indices), torch.zeros_like(audio)])
 
 
-def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigmas):
+def _sample_video(noise, guider, sampler, sigmas, latent, optimized):
+    if not optimized:
+        from comfy_extras.nodes_custom_sampler import SamplerCustomAdvanced
+
+        result = SamplerCustomAdvanced.execute(noise, guider, sampler, sigmas, latent)[0]
+        return result["samples"].tensors[0].cpu()
+
+    import latent_preview
+    from comfy.utils import PROGRESS_BAR_ENABLED
+
+    # SamplerCustomAdvanced's first output for H3. Comfy leaves nested inputs
+    # untouched and the guider already unpacks the processed AV output. Keep
+    # previews, but omit the x0 collector and transfer only the needed video.
+    callback = latent_preview.prepare_callback(guider.model_patcher, sigmas.shape[-1] - 1)
+    samples = guider.sample(noise.generate_noise(latent), latent["samples"], sampler, sigmas,
+                            denoise_mask=latent["noise_mask"], callback=callback,
+                            disable_pbar=not PROGRESS_BAR_ENABLED, seed=noise.seed)
+    return samples.tensors[0].cpu()
+
+
+def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigmas, *, optimized=False):
     """Run one window at a time. Never pass the bridge's still-frame anchors.
 
     Encode all audio contexts first so we do not alternate between loading
@@ -39,12 +59,12 @@ def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigm
     import torch
     import comfy.model_management as mm
     from comfy.nested_tensor import NestedTensor
-    from comfy_extras.nodes_custom_sampler import SamplerCustomAdvanced
 
     if wave.shape[:2] != (1, 2) or not highs or len(windows) != len(highs):
         raise ValueError("04: expected one stereo audio cycle and matching LBH windows.")
     if not (0 < sigmas[0] <= 0.5 and sigmas[-1] == 0 and (sigmas.diff() < 0).all()):
         raise ValueError("04: use the bounded FoxHunterRefineSigmas schedule.")
+    begin = perf_counter()
     contexts = []
     for start, length in windows:
         mm.throw_exception_if_processing_interrupted()
@@ -53,6 +73,7 @@ def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigm
         if track.shape != (1, 32, 2, tokens):
             raise ValueError(f"04: expected {tokens} H3 audio tokens, got {tuple(track.shape)}.")
         contexts.append(track)
+    audio_done = perf_counter()
 
     # Five latent rows per 17 frames. In the 120-frame A variant only the
     # NOISE period is rounded; never stretch, trim or retime the actual clip.
@@ -61,7 +82,8 @@ def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigm
     ring = noise.generate_noise({"samples": highs[0].new_empty(shape)}).cpu()
     outputs = []
     print(f"[foxhunter 04] refine: {len(windows)} windows, {[length for _, length in windows]} frames, "
-          f"{len(sigmas)-1} steps each, audio frozen", flush=True)
+          f"{len(sigmas)-1} steps each, audio frozen, optimized={optimized}, "
+          f"audio prep={audio_done-begin:.3f}s, noise={perf_counter()-audio_done:.3f}s", flush=True)
     for video, track, (start, length) in zip(highs, contexts, windows):
         started = perf_counter()
         mm.throw_exception_if_processing_interrupted()
@@ -71,11 +93,11 @@ def refine_windows(highs, windows, wave, audio_vae, noise, guider, sampler, sigm
         latent = {"samples": NestedTensor([video, track]),
                   "noise_mask": NestedTensor([torch.ones_like(video[:, :1]), torch.zeros_like(track[:, :1])])}
         local_noise = _WindowNoise(noise.seed, ring, start)
-        result = SamplerCustomAdvanced.execute(local_noise, guider, sampler, sigmas, latent)[0]
-        refined = result["samples"].tensors[0].cpu()
+        refined = _sample_video(local_noise, guider, sampler, sigmas, latent, optimized)
         if refined.shape != video.shape or not torch.isfinite(refined).all():
             raise ValueError("04: invalid video after H3 detail pass. Disable refine to compare.")
         outputs.append(refined)
         print(f"[foxhunter 04] refined window {len(outputs)}/{len(windows)}: "
-              f"{perf_counter()-started:.1f}s", flush=True)
+              f"{perf_counter()-started:.3f}s ({length} frames)", flush=True)
+    print(f"[foxhunter 04] refine total: {perf_counter()-begin:.3f}s", flush=True)
     return outputs

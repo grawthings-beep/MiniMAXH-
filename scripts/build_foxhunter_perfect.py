@@ -32,9 +32,10 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         ["C - Circular Time"], ["FOX_METHOD"])
     add(1, "LoadImage", "② 共通の参照画像", 550, [], ["IMAGE", "MASK"])
     add(4, "RandomNoise", "③ Seed  ·  比較中は fixed", 110, [42, "fixed"], ["NOISE"])
-    add(39, "FoxHunterLoopPreset", "⑦ 仕上げ速度  ·  A / B / C 共通", 215,
-        ["Standard / 標準 · 2 steps", True, 0.25], ["SIGMAS", "refine:BOOLEAN", "compact:BOOLEAN", "use_sparse:BOOLEAN"])
-    add(5, "MarkdownNote", "比較の手順", 540, [
+    add(39, "FoxHunterLoopFinishPlan", "⑦ 仕上げ速度  ·  A / B / C 共通", 245,
+        ["Standard / 標準 · 2 steps", True, 0.25],
+        ["SIGMAS", "refine:BOOLEAN", "compact:BOOLEAN", "attention:FOX_FINISH_POLICY", "optimized:BOOLEAN"])
+    add(5, "MarkdownNote", "比較の手順", 660, [
         "**A** 元絵から動かし、動いている部分を音ごと使って一周を生成。\n\n"
         "**B** 元絵は外見の参照のみ。開始と終了を固定せず循環生成。\n\n"
         "**C** 映像・音声の時間軸を円にして生成。Bと同じく先頭は固定しない。\n\n"
@@ -42,7 +43,10 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         "⑨ plays は保存周数だけ変更（1・3・5・10周）。\n\n"
         "「画像を一括登録」なら B → C や A → B → C を順番に実行。\n\n"
         "元絵の保持は⑥RefMod。顔が変わるときは⑤LoRAをOFFにして同じSeedで比較。\n\n"
-        "⑦ 高速＝2倍拡大のみ / 標準＝2ステップ・対応GPUでSparse / 最高画質＝従来の4ステップ。"
+        "⑦ Fast＝2倍拡大のみ / Standard＝2ステップ（sparseスイッチは標準のみ） / Quality＝従来の4ステップ。\n\n"
+        "**Quality Accelerated**＝全域CK INT8、**Quality Hybrid**＝中間2ステップのみSol。"
+        "いずれも4ステップ、重要3層は通常精度。非対応時は通常処理。\n\n"
+        "同じPodで③ fixedのまま⑦だけ変更。キャッシュが残っていれば同じ生成結果で比較可能。"
         "⑧ upscale OFFなら全モードで拡大・再描画なし。\n\n"
         "3方式共通は最長12.75秒。5秒・13.5秒はA専用、14.875秒はB/C専用（実験）。"
         "長尺は0.35MPから。画質は右端の完成版で確認。"])
@@ -134,18 +138,18 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
          "b_images:IMAGE", "b_audio:AUDIO", "c_images:IMAGE", "c_audio:AUDIO"])
     connect(33, method=3, bridge_length=(2, 2), a_images=26, a_audio=(26, 1),
             b_images=32, b_audio=(32, 1), c_images=46, c_audio=(46, 1))
-    add(41, "FoxHunterLoopAttention", "仕上げ用Sparse  ·  ⑦に連動", 112,
-        [True], ["MODEL"], ["model:MODEL", "@enabled:BOOLEAN"])
-    connect(41, model=8, enabled=(39, 3))
+    add(41, "FoxHunterFinishAttention", "仕上げ用Attention  ·  ⑦に連動", 112,
+        [], ["MODEL"], ["model:MODEL", "policy:FOX_FINISH_POLICY"])
+    connect(41, model=8, policy=(39, 3))
     add(38, "BasicGuider", "仕上げ用  ·  元絵を参照 / 先頭固定なし", 100, [],
         ["GUIDER"], ["model:MODEL", "conditioning:CONDITIONING"])
     connect(38, model=41, conditioning=37)
-    add(35, "FoxHunterPerfectFinish", "⑧ 循環×2 / RIFE  ·  仕上げは⑦に連動", 375, [True, False, True, True],
+    add(35, "FoxHunterPerfectFinish", "⑧ 循環×2 / RIFE  ·  仕上げは⑦に連動", 405, [True, False, True, True, False],
         ["IMAGE", "AUDIO", "fps:FLOAT", "check_images:IMAGE", "check_audio:AUDIO"],
         ["images:IMAGE", "audio:AUDIO", "vae:VAE", "audio_vae:VAE", "noise:NOISE",
-         "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS", "@refine:BOOLEAN", "@compact:BOOLEAN"])
+         "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS", "@refine:BOOLEAN", "@compact:BOOLEAN", "@optimized:BOOLEAN"])
     connect(35, images=33, audio=(33, 1), vae=10, audio_vae=11, noise=4, guider=38, sampler=12,
-            sigmas=39, refine=(39, 1), compact=(39, 2))
+            sigmas=39, refine=(39, 1), compact=(39, 2), optimized=(39, 4))
 
     for key, slot, save, title in [(36, 3, False, "継ぎ目のみ確認  ·  2周 / 長辺512px以下（仮）"),
                                     (34, 0, True, "完成版  ·  音声付きMP4")]:
@@ -171,7 +175,7 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
         if save:
             wire((48, 1), key, "loop_count")
             wire((33, 2), key, "filename_prefix")
-    return dict(id="e45d6955-b8b3-4ec2-8742-6914c5966a12", revision=4, version=0.4,
+    return dict(id="e45d6955-b8b3-4ec2-8742-6914c5966a12", revision=5, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links),
                 extra={"VHS_KeepIntermediate": False, "ds": {"scale": 0.76, "offset": [35, 45]}})

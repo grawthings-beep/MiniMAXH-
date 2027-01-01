@@ -82,6 +82,15 @@ def main():
     torch.testing.assert_close(outputs[0][:, :, 15:], outputs[1][:, :, :17])
     print("[foxhunter] 04 detail CPU: 2 joint windows × 4 Euler steps, frozen audio and shared noise OK")
 
+    audio_inputs.clear()
+    observed.clear()
+    with torch.inference_mode():
+        optimized = refine_windows(highs, windows, wave, AudioEncoder(), noise, guider, sampler,
+                                   sigmas, optimized=True)
+    assert len(observed) == 8 and torch.equal(wave, original)
+    assert all(torch.equal(a, b) for a, b in zip(outputs, optimized))
+    print("[foxhunter] 04 detail CPU: video-only sampler output matches full sampler OK")
+
     class GuardCodec:
         def encode(self, frames):
             assert frames.shape == (124, 32, 48, 3)

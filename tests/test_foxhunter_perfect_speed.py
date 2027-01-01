@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes"))
 from foxhunter_compat import perfect_finish as pf
-from foxhunter_compat.perfect_speed import FoxHunterLoopPreset, window_plan
+from foxhunter_compat.perfect_speed import FoxHunterLoopPreset, FoxHunterLoopFinishPlan, window_plan
 
 
 class SpeedPlan(unittest.TestCase):
@@ -29,6 +29,22 @@ class SpeedPlan(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "CPU torch required")
 class SpeedExecution(unittest.TestCase):
+    def test_new_plan_preserves_quality_windows_and_legacy_modes(self):
+        import torch
+
+        plan = FoxHunterLoopFinishPlan()
+        self.assertEqual(len(plan.PRESETS), 5)
+        for mode in plan.PRESETS:
+            for sparse in (False, True):
+                fast = mode in (plan.ACCELERATED, plan.HYBRID)
+                sigmas, refine, compact, policy, optimized = plan.choose(mode, sparse, .2)
+                old = FoxHunterLoopPreset().choose(plan.QUALITY if fast else mode, sparse, .2)
+                self.assertTrue(torch.equal(sigmas, old[0]))
+                self.assertEqual((refine, compact, policy.sparse), old[1:])
+                self.assertEqual((policy.mode, policy.sigma, optimized), (mode, .2, fast))
+                if fast:
+                    self.assertEqual([n for _, n, _ in window_plan(204, compact)], [107] * 4)
+
     def test_modes(self):
         preset = FoxHunterLoopPreset()
         for name, steps, compact, sparse in [(preset.STANDARD, 2, True, True),
