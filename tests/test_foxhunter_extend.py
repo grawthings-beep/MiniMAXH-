@@ -47,7 +47,7 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.source(10, "references"), (3, 0))
         self.assertEqual(self.nodes[15]["type"], "FoxHunterVideoTail")
         self.assertEqual(self.nodes[15]["widgets_values"], [22, 0.65, "MASK_39", "MP4", "AUTO"])
-        self.assertEqual(self.w["revision"], 9)
+        self.assertEqual(self.w["revision"], 10)
         self.assertIn("階調補正", self.nodes[53]["widgets_values"][0])
         self.assertEqual(self.nodes[52]["widgets_values"], ["AUTO", True, True, True, True, "FIRST"])
         self.assertEqual(self.source(66, "source"), (52, 0))
@@ -80,6 +80,18 @@ class FoxHunterExtendTests(unittest.TestCase):
         self.assertEqual(self.source(26, "values.b"), (15, 3))
         self.assertFalse(any(n["type"] in ("ImageBatch", "GetVideoComponents", "AudioConcat")
                              for n in self.nodes.values()))
+
+    def test_generation_attention_only_affects_first_pass(self):
+        self.assertEqual(self.nodes[67]["type"], "FoxHunterGenerationAttention")
+        self.assertIn("本生成のみ", self.nodes[67]["title"])
+        self.assertEqual(self.nodes[67]["widgets_values"], ["OFF", 1.35])
+        self.assertEqual(self.source(67, "model"), (20, 0))
+        self.assertEqual(self.source(38, "model"), (67, 0))
+        self.assertEqual(self.source(40, "model"), (67, 0))
+        self.assertEqual(self.source(41, "sigmas"), (40, 0))
+        self.assertCountEqual([edge[3] for edge in self.links.values() if edge[1] == 67], [38, 40])
+        for stage in (58, 60, 65):
+            self.assertEqual(self.source(stage, "model"), (20, 0))
 
     def test_optional_voice_matches_00_without_forcing_guide_or_output_audio(self):
         seed = json.loads((ROOT / "workflows/foxhunter_seed_hunter_v3.json").read_text(encoding="utf-8"))

@@ -1,6 +1,21 @@
-"""04 base loop only: NVlabs Sol-Attn2 SM120a on MiniMax H3 video rows."""
+"""00/01/04 base generation: NVlabs Sol-Attn2 SM120a on H3 video rows."""
 from .perfect_accel import PROTECTED
 from .perfect_attention import FoxHunterLoopAttention
+
+
+def _standard_backend(override):
+    """Allow only core's dense backend selector (00 defaults to Comfy Kitchen)."""
+    if override is None:
+        return True
+    if getattr(override, "__module__", None) != "comfy.model_patcher":
+        return False
+    from inspect import getclosurevars
+    from comfy.model_patcher import ModelPatcher
+    from comfy.ldm.modules import attention
+    if getattr(override, "__code__", None) not in ModelPatcher.set_model_optimized_attention.__code__.co_consts:
+        return False
+    backend = getclosurevars(override).nonlocals.get("optimized_attention")
+    return backend is attention.attention_pytorch or backend is attention.attention_comfy_kitchen_int8
 
 
 class FoxHunterGenerationAttention(FoxHunterLoopAttention):
@@ -9,7 +24,7 @@ class FoxHunterGenerationAttention(FoxHunterLoopAttention):
         return {"required": {
             "model": ("MODEL",),
             "method": (["OFF", "Sol-Attn", "Sol-Attn2"], {"default": "OFF", "tooltip":
-                       "04 本生成のみ。Sol-Attn2 は SM120 専用。非対応時は従来Sparseまたは通常処理。"}),
+                       "本生成のみ。Sol-Attn2 は SM120 専用。非対応時は従来Sparseまたは通常処理。"}),
             "beta": ("FLOAT", {"default": 1.35, "min": 0., "max": 3., "step": .05,
                                "tooltip": "Sol-Attn2 のみ。まず 1.35 で同じseedの OFF と比較。"}),
         }}
@@ -22,14 +37,15 @@ class FoxHunterGenerationAttention(FoxHunterLoopAttention):
 
         def fallback(reason, legacy=False):
             target = "trying Sol-Attn" if legacy else "keeping original model"
-            print(f"[foxhunter 04] Sol-Attn2 bypass: {reason}; {target}", flush=True)
+            print(f"[foxhunter base] Sol-Attn2 bypass: {reason}; {target}", flush=True)
             return FoxHunterLoopAttention().patch(model, legacy)
 
         device = model.load_device
         if device.type != "cuda":
             return fallback(f"not CUDA ({device})")
         opts = model.model_options["transformer_options"]
-        if opts.get("patches_replace", {}).get("dit") or "optimized_attention_override" in opts:
+        backend = opts.get("optimized_attention_override")
+        if opts.get("patches_replace", {}).get("dit") or not _standard_backend(backend):
             return fallback("existing attention patch")
         import torch
         from comfy.ldm.minimax.model import MiniMaxH3Model
@@ -54,13 +70,33 @@ class FoxHunterGenerationAttention(FoxHunterLoopAttention):
             raise
 
         start = float(model.get_model_object("model_sampling").percent_to_sigma(.2))
-        route = _Route(kernel, beta, start, device)
+        route = _Route(kernel, beta, start, device, backend)
         clone = model.clone()
         for index, block in enumerate(dit.blocks):
             clone.set_model_patch_replace(route.block(index, block.attn), "dit", "double_block", index)
         clone.add_callback_with_key(CallbacksMP.ON_CLEANUP, "foxhunter_04_sol2", route.cleanup)
-        print(f"[foxhunter 04] Sol-Attn2 ready on {device}; beta={beta:g}, start sigma={start:g}", flush=True)
+        print(f"[foxhunter base] Sol-Attn2 ready on {device}; beta={beta:g}, start sigma={start:g}", flush=True)
         return (clone,)
+
+
+class FoxHunterSeedAttention(FoxHunterGenerationAttention):
+    """00: evaluate the old first-stage toggle only when the selector is OFF."""
+    @classmethod
+    def INPUT_TYPES(cls):
+        schema = super().INPUT_TYPES()
+        schema["optional"] = {"legacy": ("MODEL", {"lazy": True})}
+        return schema
+
+    def check_lazy_status(self, method, **inputs):
+        # Comfy supplies None for a pending link, omits a disconnected one.
+        if method == "OFF" and "legacy" in inputs and inputs["legacy"] is None:
+            return ["legacy"]
+        return []
+
+    def patch(self, model, method, beta, legacy=None):
+        if method == "OFF" and legacy is not None:
+            return (legacy,)
+        return super().patch(model, method, beta)
 
 
 def _load_kernel(device):
@@ -119,7 +155,8 @@ def _attention(attn, h, rope_freqs, kernel, beta, prefix):
 
 
 class _Route:
-    def __init__(self, kernel, beta, start, device):
+    def __init__(self, kernel, beta, start, device, backend=None):
+        self.backend = backend
         self.kernel, self.beta, self.start, self.device = kernel, beta, start, device
         self.calls = self.dense = 0
 
@@ -137,14 +174,15 @@ class _Route:
             if (index < 2 or index in PROTECTED or not opts.get("foxhunter_04_sol2_step")
                     or prefix is None or x.device != self.device or x.dtype != torch.bfloat16
                     or attn.head_dim != 128 or args.get("rope_freqs") is None
-                    or "optimized_attention_override" in opts or opts.get("attention_mask") is not None):
+                    or opts.get("optimized_attention_override") is not self.backend
+                    or opts.get("attention_mask") is not None):
                 self.dense += 1
                 return extra["original_block"](args)
 
             def sparse(h, rope_freqs, transformer_options):
                 result = _attention(attn, h, rope_freqs, self.kernel, self.beta, prefix)
                 if not self.calls:
-                    print(f"[foxhunter 04] Sol-Attn2 active: tokens={h.shape[0]}, prefix={prefix}, "
+                    print(f"[foxhunter base] Sol-Attn2 active: tokens={h.shape[0]}, prefix={prefix}, "
                           f"beta={self.beta:g}", flush=True)
                 self.calls += 1
                 return result
@@ -154,5 +192,5 @@ class _Route:
 
     def cleanup(self, _model):
         if self.calls or self.dense:
-            print(f"[foxhunter 04] Sol-Attn2 calls={self.calls}, original={self.dense}", flush=True)
+            print(f"[foxhunter base] Sol-Attn2 calls={self.calls}, original={self.dense}", flush=True)
         self.calls = self.dense = 0

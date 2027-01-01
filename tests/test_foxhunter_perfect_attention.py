@@ -1,4 +1,4 @@
-"""04 sparse opt-in stays independent of GPU packages on CI."""
+"""00/01/04 sparse opt-in stays independent of GPU packages on CI."""
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_nodes"))
 from foxhunter_compat.perfect_attention import FoxHunterLoopAttention
-from foxhunter_compat.perfect_sol2 import FoxHunterGenerationAttention, _video_start
+from foxhunter_compat.perfect_sol2 import FoxHunterGenerationAttention, FoxHunterSeedAttention, _video_start
 from foxhunter_compat.perfect_accel import FoxHunterFinishAttention, _middle
 from foxhunter_compat.perfect_speed import FinishPolicy, FoxHunterLoopFinishPlan as Plan
 
@@ -36,6 +36,21 @@ class QualityRoutes(unittest.TestCase):
 
 
 class PerfectAttention(unittest.TestCase):
+    def test_seed_selector_skips_legacy_branch_when_sparse_is_selected(self):
+        node = FoxHunterSeedAttention()
+        self.assertTrue(node.INPUT_TYPES()["optional"]["legacy"][1]["lazy"])
+        legacy = object()
+        self.assertEqual(node.check_lazy_status("OFF", legacy=None), ["legacy"])
+        self.assertEqual(node.check_lazy_status("OFF"), [])
+        self.assertEqual(node.check_lazy_status("OFF", legacy=legacy), [])
+        self.assertIs(node.patch(self.model, "OFF", 1.35, legacy)[0], legacy)
+        self.assertIs(node.patch(self.model, "OFF", 1.35)[0], self.model)
+        for method in ("Sol-Attn", "Sol-Attn2"):
+            self.assertEqual(node.check_lazy_status(method, legacy=None), [])
+            with patch.object(FoxHunterGenerationAttention, "patch", return_value=(self.clone,)) as route:
+                self.assertIs(node.patch(self.model, method, 1.55, legacy)[0], self.clone)
+                route.assert_called_once_with(self.model, method, 1.55)
+
     def test_generation_selector_and_guards(self):
         node = FoxHunterGenerationAttention()
         methods, options = node.INPUT_TYPES()["required"]["method"]

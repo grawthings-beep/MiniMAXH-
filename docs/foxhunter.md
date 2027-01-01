@@ -81,11 +81,19 @@ Acceleratedが `CK_INT8=188 Sol=0 PyTorch=12`、Hybridが `CK_INT8=0 Sol=94 PyTo
 元絵・テキスト・音声への参照を保護。非対応時は `Sparse bypass` と表示し通常処理を使用。
 生成用Sparseは別設定（初期OFF）。変更すると元のループも再生成されるので、仕上げ比較中は変更しない。
 
-### 04の本生成でSol-Attn2を試す（revision 6）
+### 00・01・04の本生成でSol-Attn2を試す
 
-新しいPodのワークフロー一覧から `04_FoxHunter_Perfect_Loop.json` を開く。保存済みの旧版は旧スイッチのまま。
-「02 / 演出と共通モデル」の **生成用Sparse** で `method = Sol-Attn2`、`beta = 1.35` から試す。
-A/B/C・一括生成に共通で、⑧のupscaleがOFFでも有効。⑦・00・01には適用しない。
+新しいPodのワークフロー一覧から開く。保存済みの旧版には自動追加されない。
+各ワークフローの **生成用Sparse** で `method = Sol-Attn2`、`beta = 1.35` から試す（初期値はOFF）。
+
+- **00 #641**：緑の「Start New Gen!」ボタンの上。Preview #1〜#3に適用。
+  一括生成は全件のPreview #2に同じ設定を使用し、ダイアログで選択を確認できる。
+  Comfy-KitchenはONのままでよい。旧「Use Sparse Attention for 1st Stage」は新設定がOFFのときだけ有効。
+  通常処理との比較時は両方OFFにする。HQ・Legacyの仕上げは独立。
+- **01 #67**：05列のShift直下。新しく延長する区間だけに適用。仕上げ・継ぎ目補正には適用しない。
+- **04 #40**：「02 / 演出と共通モデル」。A/B/C・一括生成に共通。⑦の設定は独立。
+
+どれもアップスケールをOFFにして使用できる。
 同じseed・元絵・尺・MPで `OFF`、従来の `Sol-Attn` と比較する。近似計算なので出力は変わり得る。
 
 - 対象はRTX 5090 / RTX PRO 6000 BlackwellなどSM120。cu128・cu130ともにPyTorch 2.10、

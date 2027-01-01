@@ -1,8 +1,8 @@
 {
   "id": "366cd2a2-d9b7-4510-88ea-6fba134b0e3e",
-  "revision": 1,
-  "last_node_id": 640,
-  "last_link_id": 82453,
+  "revision": 2,
+  "last_node_id": 641,
+  "last_link_id": 82455,
   "nodes": [
     {
       "id": 180,
@@ -2445,9 +2445,8 @@
           "links": [
             63456,
             63862,
-            63863,
-            63864,
-            63866
+            63860,
+            82454
           ]
         }
       ],
@@ -5210,11 +5209,11 @@
           "name": "model",
           "type": "MODEL",
           "links": [
-            63455
+            82455
           ]
         }
       ],
-      "title": "Block/Sparse Attention Speedup",
+      "title": "旧Sparse · 生成用Sparse が OFF のときのみ",
       "properties": {
         "cnr_id": "comfy-core",
         "ver": "0.34.0",
@@ -9110,7 +9109,7 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            63860
+            63455
           ]
         },
         {
@@ -12108,6 +12107,58 @@
         444,
         "fixed"
       ]
+    },
+    {
+      "id": 641,
+      "type": "FoxHunterSeedAttention",
+      "title": "生成用Sparse · 00 本生成 / 一括  (OFF = 旧設定)",
+      "pos": [
+        4260,
+        4740
+      ],
+      "size": [
+        552,
+        138
+      ],
+      "order": 184,
+      "flags": {},
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterSeedAttention"
+      },
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 82454
+        },
+        {
+          "name": "legacy",
+          "type": "MODEL",
+          "link": 82455
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            63863,
+            63864,
+            63866
+          ]
+        }
+      ],
+      "widgets_values": [
+        "OFF",
+        1.35
+      ],
+      "widgets_values_named": {
+        "method": "OFF",
+        "beta": 1.35
+      },
+      "color": "#16433b",
+      "bgcolor": "#18332f"
     }
   ],
   "links": [
@@ -13033,7 +13084,7 @@
     ],
     [
       63863,
-      106,
+      641,
       0,
       125,
       0,
@@ -13041,7 +13092,7 @@
     ],
     [
       63864,
-      106,
+      641,
       0,
       133,
       0,
@@ -13049,7 +13100,7 @@
     ],
     [
       63866,
-      106,
+      641,
       0,
       143,
       0,
@@ -13449,7 +13500,7 @@
     ],
     [
       63860,
-      554,
+      106,
       0,
       402,
       0,
@@ -14121,7 +14172,7 @@
     ],
     [
       63455,
-      402,
+      554,
       0,
       555,
       1,
@@ -14526,6 +14577,22 @@
       189,
       1,
       "VAE"
+    ],
+    [
+      82454,
+      106,
+      0,
+      641,
+      0,
+      "MODEL"
+    ],
+    [
+      82455,
+      402,
+      0,
+      641,
+      1,
+      "MODEL"
     ]
   ],
   "groups": [

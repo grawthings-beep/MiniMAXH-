@@ -23,6 +23,7 @@ REQUIRED_CUSTOM_TYPES = {
     "FoxHunterRefineSigmas", "FoxHunterSaveTail",
     "FoxHunterLoopToggle", "FoxHunterLoopGuide", "FoxHunterLoopFinish",
     "FoxHunterLinearProfile", "FoxHunterLinearReference", "FoxHunterLinearFinish", "FoxHunterLinearDecode",
+    "FoxHunterSeedAttention",
 }
 
 
@@ -31,12 +32,20 @@ def validate(workflow: dict, manifest: dict) -> None:
     preset = CHECKPOINTS[key]
     root = {n["id"]: n for n in workflow["nodes"]}
     definitions = {g["id"]: g for g in workflow["definitions"]["subgraphs"]}
-    assert len(root) == 184 and len(definitions) == 6
-    assert len(workflow["links"]) == 302
+    assert len(root) == 185 and len(definitions) == 6
+    assert len(workflow["links"]) == 304
     assert all(link[1] in root and link[3] in root for link in workflow["links"])
     assert len({link[0] for link in workflow["links"]}) == len(workflow["links"])
     assert root[630]["widgets_values"] == [False]
     edges = {e[0]: e for e in workflow["links"]}
+    assert root[641]["type"] == "FoxHunterSeedAttention" and root[641]["mode"] == 0
+    assert root[641]["widgets_values"] == ["OFF", 1.35]
+    assert root[402]["mode"] == 4
+    for dest, slot, src in [(555, 1, 554), (402, 0, 106), (641, 0, 106), (641, 1, 402),
+                            (125, 0, 641), (133, 0, 641), (143, 0, 641), (553, 0, 106)]:
+        lid = root[dest]["inputs"][slot]["link"]
+        assert edges[lid][1:] == [src, 0, dest, slot, "MODEL"]
+        assert lid in root[src]["outputs"][0]["links"]
     assert root[637]["widgets_values"] == [True, 1., 2.6, True]
     assert root[638]["widgets_values"] == ["Picture 1"]
     assert root[189]["type"] == "FoxHunterLinearDecode"

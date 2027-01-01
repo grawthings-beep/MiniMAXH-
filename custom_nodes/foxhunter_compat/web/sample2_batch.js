@@ -15,13 +15,30 @@ async function json(path, options) {
     return r.json();
 }
 
+function showBatch() {
+    // The same dialog keeps its rows when reopened after editing the canvas.
+    const node = dialog.dataset.workflow === "00" && app.graph?.getNodeById(641);
+    const note = dialog.querySelector(".fox-seed-attention");
+    note.hidden = node?.type !== "FoxHunterSeedAttention";
+    if (!note.hidden) {
+        const value = name => node.widgets?.find(w => w.name === name)?.value;
+        const method = value("method"), beta = value("beta");
+        let setting = method === "OFF" ? "OFF（従来の設定）" : method || "入力に従う";
+        if (method === "Sol-Attn2" && Number.isFinite(beta)) setting += "（β=" + beta + "）";
+        if (node.mode === 4) setting = "バイパス";
+        if (node.mode === 2) setting = "無効";
+        note.textContent = "00 本生成（Preview #2）：" + setting + "。全件で #641 の設定を使います。仕上げは別設定です。";
+    }
+    if (!dialog.open) dialog.showModal();
+}
+
 function openBatch() {
     const perfect = app.graph?.getNodeById(3)?.type === "FoxHunterLoopMethod";
     if (dialog && dialog.dataset.workflow !== (perfect ? "04" : "00")) {
         dialog.remove();
         dialog = null;
     }
-    if (dialog) { if (!dialog.open) dialog.showModal(); return; }
+    if (dialog) return showBatch();
     dialog = el("dialog");
     dialog.dataset.workflow = perfect ? "04" : "00";
     dialog.style.cssText = "width:min(740px,90vw);max-height:82vh;overflow:auto;padding:20px;background:#262a30;color:#eee;border:1px solid #777";
@@ -142,8 +159,10 @@ function openBatch() {
             last.disabled = false;
         }
     };
-    dialog.append(title, help, modeLabel, add, list, start, last, close, status);
-    document.body.append(dialog); dialog.showModal();
+    const attention = el("p");
+    attention.className = "fox-seed-attention";
+    dialog.append(title, help, attention, modeLabel, add, list, start, last, close, status);
+    document.body.append(dialog); showBatch();
 }
 
 app.registerExtension({

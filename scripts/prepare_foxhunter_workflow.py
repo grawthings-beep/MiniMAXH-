@@ -95,7 +95,7 @@ def import_workflow(source: Path) -> dict:
         "model_profile": "eros-beta5-w4a8-mystic-v5",
         "gpu_generation_verified": False,
     }
-    return add_quality_mode(add_loop(upgrade_quality(workflow)))
+    return add_generation_attention(add_quality_mode(add_loop(upgrade_quality(workflow))))
 
 
 def upgrade_quality(workflow):
@@ -320,6 +320,46 @@ def add_quality_mode(workflow):
     nodes[22]["widgets_values"][3] = .65
     nodes[22]["widgets_values_named"]["megapixels"] = .65
     workflow["revision"] += 1
+    return workflow
+
+
+def add_generation_attention(workflow):
+    """Split preview attention from the shared LoRA / finishing model in 00."""
+    nodes = {n["id"]: n for n in workflow["nodes"]}
+    links = {e[0]: e for e in workflow["links"]}
+    if max(nodes) != 640 or max(links) != 82453:
+        raise ValueError("Expected the 00 HQ template")
+
+    kind = "FoxHunterSeedAttention"
+    selector = dict(id=641, type=kind, title="生成用Sparse · 00 本生成 / 一括  (OFF = 旧設定)",
+                    pos=[4260, 4740], size=[552, 138], order=len(nodes), flags={}, mode=0,
+                    properties={"Node name for S&R": kind},
+                    inputs=[dict(name="model", type="MODEL", link=82454),
+                            dict(name="legacy", type="MODEL", link=82455)],
+                    outputs=[dict(name="MODEL", type="MODEL", links=[])],
+                    widgets_values=["OFF", 1.35], widgets_values_named={"method": "OFF", "beta": 1.35},
+                    color="#16433b", bgcolor="#18332f")
+    workflow["nodes"].append(selector)
+    nodes[641] = selector
+
+    def move(link, old, new):
+        assert links[link][1:3] == [old, 0]
+        nodes[old]["outputs"][0]["links"].remove(link)
+        links[link][1] = new
+        nodes[new]["outputs"][0]["links"].append(link)
+
+    # Feed the unpatched model to the shared switch. Keep the original
+    # BlockSparseAttention as a lazy alternative for just the three previews.
+    move(63455, 402, 554)
+    move(63860, 554, 106)
+    for lid in (63863, 63864, 63866):
+        move(lid, 106, 641)
+    for slot, source in enumerate((106, 402)):
+        lid = 82454 + slot
+        workflow["links"].append([lid, source, 0, 641, slot, "MODEL"])
+        nodes[source]["outputs"][0]["links"].append(lid)
+    nodes[402]["title"] = "旧Sparse · 生成用Sparse が OFF のときのみ"
+    workflow.update(last_node_id=641, last_link_id=82455, revision=workflow["revision"] + 1)
     return workflow
 
 

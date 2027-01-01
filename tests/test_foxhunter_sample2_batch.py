@@ -37,6 +37,44 @@ def exported_fixture():
 
 
 class BatchTests(unittest.TestCase):
+    def test_seed_attention_is_kept_on_preview_2_only_in_every_batch_mode(self):
+        template = exported_fixture()
+        # API export with #106 bypassed, both original sparse nodes enabled
+        # and a separate upscale LoRA. #641's optional legacy input is lazy.
+        template["402"]["inputs"]["model"] = ["554", 0]
+        template["553"]["inputs"]["model"] = ["554", 0]
+        template["403"]["inputs"]["model"] = ["553", 0]
+        template["133:130"]["inputs"]["model"] = ["641", 0]
+        template["135:29"]["inputs"]["model"] = ["403", 0]
+        template["639"]["inputs"]["model"] = ["553", 0]
+        template["637"]["inputs"]["enabled"] = True
+        for method in ("OFF", "Sol-Attn", "Sol-Attn2"):
+            settings = {"model": ["554", 0], "legacy": ["402", 0], "method": method, "beta": 1.6}
+            template["641"] = {"class_type": "FoxHunterSeedAttention", "inputs": settings}
+            for mode in ("auto", "i2va", "ref2va", "loop"):
+                with self.subTest(method=method, mode=mode):
+                    graph = build_prompt(template, "new.png", "shot", "out", mode=mode)
+                    self.assertEqual(graph["641"]["inputs"], settings)
+                    self.assertEqual(graph["133:130"]["inputs"]["model"], ["641", 0])
+                    self.assertEqual(graph["402"]["inputs"]["model"], ["554", 0])
+                    self.assertEqual(graph["135:29"]["inputs"]["model"], ["403", 0])
+                    self.assertEqual(graph["403"]["inputs"]["model"], ["553", 0])
+                    self.assertEqual(graph["553"]["inputs"]["model"], ["554", 0])
+                    if mode != "loop":
+                        self.assertEqual(graph["639"]["inputs"]["model"], ["553", 0])
+        del template["641"]["inputs"]["legacy"]
+        graph = build_prompt(template, "new.png", "shot", "out")
+        self.assertNotIn("402", graph)
+        self.assertEqual(graph["641"]["inputs"]["method"], "Sol-Attn2")
+
+    def test_old_export_keeps_its_original_preview_model(self):
+        template = exported_fixture()
+        template.pop("641", None)
+        template["133:130"]["inputs"]["model"] = ["554", 0]
+        graph = build_prompt(template, "a.png", "A", "out")
+        self.assertEqual(graph["133:130"]["inputs"]["model"], ["554", 0])
+        self.assertNotIn("641", graph)
+
     def test_hq_rebuilds_the_ref_and_routes_only_sample_2_in_both_modes(self):
         template = exported_fixture()
         template["637"]["inputs"].update(enabled=True, loop=["630", 0])

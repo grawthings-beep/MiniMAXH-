@@ -157,6 +157,9 @@ def build(model=DEFAULT_MODEL):
     wire(18, 19, "model")
     add(20, "MiniMaxH3SigmaShift", "Shift  ·  映像 / 音声", 120, [12, preset.audio_shift], ["MODEL"], ["model:MODEL"])
     wire(19, 20, "model")
+    add(67, "FoxHunterGenerationAttention", "生成用Sparse  ·  本生成のみ / 仕上げは対象外", 130,
+        ["OFF", 1.35], ["MODEL"], ["model:MODEL"])
+    wire(20, 67, "model")
     add(21, "CLIPLoader", "Qwen3-VL", 136,
         ["qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax", "default"], ["CLIP"])
     add(22, "VAELoader", "Video VAE", 92, ["minimax_h3_video_vae_int8_convrot.safetensors"], ["VAE"])
@@ -186,11 +189,11 @@ def build(model=DEFAULT_MODEL):
                          (23, "audio_vae"), ((15, 1), "image"), ((15, 2), "audio")]:
         wire(source, 37, name)
     add(38, "BasicGuider", "Guidance", 100, [], ["GUIDER"], ["model:MODEL", "conditioning:CONDITIONING"])
-    wire(20, 38, "model")
+    wire(67, 38, "model")
     wire(37, 38, "conditioning")
     add(39, "KSamplerSelect", "Sampler", 90, ["euler"], ["SAMPLER"])
     add(40, "BasicScheduler", "Schedule", 146, ["simple", preset.steps, 1.0], ["SIGMAS"], ["model:MODEL"])
-    wire(20, 40, "model")
+    wire(67, 40, "model")
     add(41, "SamplerCustomAdvanced", "続きだけを生成", 176, [], ["output:LATENT", "denoised_output:LATENT"],
         ["noise:NOISE", "guider:GUIDER", "sampler:SAMPLER", "sigmas:SIGMAS", "latent_image:LATENT"])
     for source, name in [(5, "noise"), (38, "guider"), (39, "sampler"), (40, "sigmas"), ((37, 1), "latent_image")]:
@@ -259,7 +262,7 @@ def build(model=DEFAULT_MODEL):
     wire(43, 52, "audio")
     add(66, "PreviewAny", "接続検査  ·  局所色・動き・音", 570, [], ["STRING"], ["source:STRING"])
     wire(52, 66, "source")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=9, version=0.4,
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=10, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

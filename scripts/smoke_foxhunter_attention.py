@@ -71,6 +71,7 @@ def check_sol2(original, dit, layout, img, loop):
     """Use the pinned H3 patcher, PackedLayout and RoPE; stub only the Blackwell backend."""
     import torch
     from comfy.ldm.minimax.model import Attention, rope_rotation_table
+    from comfy.ldm.modules import attention
     from comfy.patcher_extension import WrappersMP
     from foxhunter_compat import perfect_sol2 as sol2
 
@@ -89,28 +90,50 @@ def check_sol2(original, dit, layout, img, loop):
         assert node.patch(original, "Sol-Attn2", 1.35)[0] is original
         legacy.assert_called_once_with(original, True)
         load.assert_not_called()
+
+    def check_routing(base):
+        source = base.model_options["transformer_options"]
+        override = source.get("optimized_attention_override")
+        model, = node.patch(base, "Sol-Attn2", 1.35)
+        assert model is not base and "patches_replace" not in source
+        circular, = loop.MiniMaxH3Loop().patch(model, 1, 2, True)
+        assert circular.get_all_wrappers(WrappersMP.DIFFUSION_MODEL)
+        assert circular.get_all_wrappers(WrappersMP.SAMPLER_SAMPLE)
+        opts = circular.model_options["transformer_options"]
+        opts["minimax_h3_layout"] = layout
+        blocks = opts["patches_replace"]["dit"]
+        for sigma in (1.0, 0.5):
+            opts["sigmas"] = torch.tensor([sigma])
+            for idx in range(50):
+                opts["block_index"] = idx
+                args = dict(img=img, layout=layout, rope_freqs=True, transformer_options=opts)
+                route = blocks["double_block", idx](args, {"original_block": lambda x: x})
+                expected = sigma == 0.5 and idx not in (0, 1, 45, 48, 49)
+                assert ("attention" in route) == expected, (sigma, idx)
+                if not expected:
+                    assert route["transformer_options"].get("optimized_attention_override") is override
+                elif idx == 2:
+                    with patch.object(sol2, "_attention") as dispatch:
+                        route["attention"](img, True, route["transformer_options"])
+                        assert dispatch.call_args.args[3:] == (kernel, 1.35, layout.segments[-1][0])
+                    # A later custom override must also take precedence at execution time.
+                    changed = {**opts, "optimized_attention_override": object()}
+                    assert "attention" not in blocks["double_block", idx](
+                        {**args, "transformer_options": changed}, {"original_block": lambda x: x})
+        assert source.get("optimized_attention_override") is override
+
     with (patch.object(torch.cuda, "get_device_capability", return_value=(12, 0)),
-          patch.object(sol2, "_load_kernel", return_value=kernel)):
-        model, = node.patch(original, "Sol-Attn2", 1.35)
-    assert model is not original and "patches_replace" not in original.model_options["transformer_options"]
-    circular, = loop.MiniMaxH3Loop().patch(model, 1, 2, True)
-    assert circular.get_all_wrappers(WrappersMP.DIFFUSION_MODEL)
-    assert circular.get_all_wrappers(WrappersMP.SAMPLER_SAMPLE)
-    opts = circular.model_options["transformer_options"]
-    opts["minimax_h3_layout"] = layout
-    blocks = opts["patches_replace"]["dit"]
-    for sigma in (1.0, 0.5):
-        opts["sigmas"] = torch.tensor([sigma])
-        for idx in range(50):
-            opts["block_index"] = idx
-            args = dict(img=img, layout=layout, rope_freqs=True, transformer_options=opts)
-            route = blocks["double_block", idx](args, {"original_block": lambda x: x})
-            expected = sigma == 0.5 and idx not in (0, 1, 45, 48, 49)
-            assert ("attention" in route) == expected, (sigma, idx)
-            if expected and idx == 2:
-                with patch.object(sol2, "_attention") as dispatch:
-                    route["attention"](img, True, opts)
-                    assert dispatch.call_args.args[3:] == (kernel, 1.35, layout.segments[-1][0])
+          patch.object(sol2, "_load_kernel", return_value=kernel) as load):
+        check_routing(original)
+        for backend in (attention.attention_comfy_kitchen_int8, attention.attention_pytorch):
+            base = original.clone()
+            base.set_model_optimized_attention(backend)
+            check_routing(base)
+        custom = original.clone()
+        custom.set_model_optimized_attention(lambda *args, **kwargs: None)
+        load.reset_mock()
+        assert node.patch(custom, "Sol-Attn2", 1.35)[0] is custom
+        load.assert_not_called()
 
     # Exercise the real CPU projection, norm, partial RoPE, and prefix BF16 backfill.
     # A zero-valued kernel makes any accidental overwrite of video rows visible.
@@ -133,7 +156,8 @@ def check_sol2(original, dit, layout, img, loop):
             assert str(error) == "Sol2 test launch failure"
         else:
             raise AssertionError("Sol-Attn2 launch failure was swallowed")
-    print("[foxhunter] 04 CPU: Sol-Attn2 routing, H3 QKV + RoPE, prefix backfill and failure propagation OK")
+    print("[foxhunter] CPU: Sol-Attn2 routing (default, CK INT8, PyTorch), H3 QKV + RoPE, "
+          "prefix backfill and failure propagation OK")
 
 
 def check_quality(original, dit, layout, img):
