@@ -16,6 +16,7 @@ class LoopGraphTests(unittest.TestCase):
         workflow = json.loads((ROOT / "workflows/foxhunter_seed_hunter_v3.json").read_text("utf-8"))
         cls.nodes = {n["id"]: n for n in workflow["nodes"]}
         cls.links = {e[0]: e for e in workflow["links"]}
+        cls.groups = workflow["extra"]["pixaromaGroups"]
 
     def incoming(self, key):
         return {p["name"]: self.links[p["link"]][1:3] for p in self.nodes[key]["inputs"] if p["link"]}
@@ -37,7 +38,7 @@ class LoopGraphTests(unittest.TestCase):
             guide.guide([[None, {"minimax_keyframes": [{}]}]], None, None, True, SimpleNamespace(shape=(1, 64, 96, 3)))
 
     def test_registered_ports_and_all_loop_links(self):
-        for key in range(630, 637):
+        for key in (*range(630, 637), *range(642, 648)):
             node = self.nodes[key]
             cls = NODE_CLASS_MAPPINGS[node["type"]]
             schema = cls.INPUT_TYPES()
@@ -82,9 +83,35 @@ class LoopGraphTests(unittest.TestCase):
             self.assertEqual(self.incoming(key), {
                 "images": [image, 0], "audio": [sound, 0], "fps": [clock, 0], "enabled": [630, 0]})
             encoder = self.incoming(mux)
-            self.assertEqual(encoder["images"], [key, 0])
+            self.assertEqual(encoder["images"], [key + 10, 0])
+            self.assertEqual(self.incoming(key + 10), {
+                "images": [key, 0], "mosaic": [642, 0], "loop": [630, 0]})
             self.assertEqual(encoder["audio"], [key, 1])
             self.assertEqual(encoder["trim_to_audio"], [630, 0])
             self.assertFalse(self.nodes[mux]["widgets_values"]["pingpong"])
             self.assertEqual(self.nodes[mux]["widgets_values"]["loop_count"], 0)
         self.assertEqual(self.incoming(34)["frame_rate"], [170, 0])
+
+    def test_shared_mosaic_after_final_selection_and_before_still_extraction(self):
+        self.assertEqual(self.nodes[642]["widgets_values"], ["OFF", "JUST", .30, .50, 20, 3, "auto"])
+        self.assertEqual(self.incoming(649), {"source": [643, 1]})
+        self.assertEqual(self.incoming(270), {"any_01": [189, 0], "any_02": [259, 0]})
+        self.assertEqual(self.incoming(341)["any_02"], [270, 0])
+        self.assertEqual(self.incoming(615)["images"], [341, 0])
+        self.assertEqual(self.incoming(165)["images"], [615, 0])
+        self.assertEqual(self.incoming(647), {"images": [611, 0], "mosaic": [642, 0], "loop": [630, 0]})
+        for select, save in ((602, 581), (603, 580)):
+            self.assertEqual(self.incoming(select)["image"], [647, 0])
+            self.assertEqual(self.incoming(save)["images"], [select, 0])
+            self.assertEqual(self.nodes[647]["mode"], self.nodes[save]["mode"])
+        # The final filter must not be bypassed with the upscaler. Other
+        # filters stay inside the preview/still switches that control them.
+        for key, title in ((643, "Final Upscale Pass (STAGE 2)"), (644, "#1 / Single Pass"),
+                           (645, "#2"), (646, "#3"), (647, "[Option] Save First & Last Frames")):
+            group = next(g for g in self.groups if g["title"] == title)
+            # Pixaroma uses the visual center, including the 30px title bar.
+            node = self.nodes[key]
+            x = node["pos"][0] + node["size"][0] / 2
+            y = node["pos"][1] - 15 + (0 if node["flags"]["collapsed"] else node["size"][1] / 2)
+            inside = group["x"] <= x < group["x"] + group["w"] and group["y"] <= y < group["y"] + group["h"]
+            self.assertEqual(inside, key != 643)

@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 from foxhunter_checkpoints import CHECKPOINTS, DEFAULT_MODEL
-from prepare_foxhunter_workflow import MYSTIC, UPSCALE, SOURCE_SHA256
+from prepare_foxhunter_workflow import MOSAIC_DEFAULTS, MYSTIC, UPSCALE, SOURCE_SHA256
 
 
 REQUIRED_CUSTOM_TYPES = {
@@ -23,7 +23,7 @@ REQUIRED_CUSTOM_TYPES = {
     "FoxHunterRefineSigmas", "FoxHunterSaveTail",
     "FoxHunterLoopToggle", "FoxHunterLoopGuide", "FoxHunterLoopFinish",
     "FoxHunterLinearProfile", "FoxHunterLinearReference", "FoxHunterLinearFinish", "FoxHunterLinearDecode",
-    "FoxHunterSeedAttention",
+    "FoxHunterSeedAttention", "FoxHunterMosaicSettings", "FoxHunterMosaic",
 }
 
 
@@ -32,8 +32,8 @@ def validate(workflow: dict, manifest: dict) -> None:
     preset = CHECKPOINTS[key]
     root = {n["id"]: n for n in workflow["nodes"]}
     definitions = {g["id"]: g for g in workflow["definitions"]["subgraphs"]}
-    assert len(root) == 185 and len(definitions) == 6
-    assert len(workflow["links"]) == 304
+    assert len(root) == 192 and len(definitions) == 6
+    assert len(workflow["links"]) == 320
     assert all(link[1] in root and link[3] in root for link in workflow["links"])
     assert len({link[0] for link in workflow["links"]}) == len(workflow["links"])
     assert root[630]["widgets_values"] == [False]
@@ -60,10 +60,21 @@ def validate(workflow: dict, manifest: dict) -> None:
         assert ports == dict(positive=[459, 0], latent=[latent, 0], vae=[171, 0],
                              enabled=[630, 0], image=[417, 0],
                              **({"normal": [279, 0]} if key == 631 else {}))
-    for key, mux in ((633, 34), (634, 18), (635, 134), (636, 144)):
-        assert root[key]["type"] == "FoxHunterLoopFinish"
-        for slot in (0, 1):
-            assert edges[root[mux]["inputs"][slot]["link"]][1:3] == [key, slot]
+    assert root[642]["type"] == "FoxHunterMosaicSettings" and root[642]["mode"] == 0
+    assert root[642]["widgets_values"] == list(MOSAIC_DEFAULTS.values())
+    assert root[642]["widgets_values_named"] == MOSAIC_DEFAULTS
+    for key, source, sinks in ((643, 633, (34,)), (644, 634, (18,)), (645, 635, (134,)),
+                               (646, 636, (144,)), (647, 611, (602, 603))):
+        assert root[key]["type"] == "FoxHunterMosaic" and root[key]["mode"] == root[source]["mode"]
+        ports = {port["name"]: edges[port["link"]][1:3] for port in root[key]["inputs"]}
+        assert ports == dict(images=[source, 0], mosaic=[642, 0], loop=[630, 0])
+        for sink in sinks:
+            assert edges[root[sink]["inputs"][0]["link"]][1:3] == [key, 0]
+            if source != 611:
+                assert root[source]["type"] == "FoxHunterLoopFinish"
+                assert edges[root[sink]["inputs"][1]["link"]][1:3] == [source, 1]
+    assert root[649]["type"] == "PreviewAny"
+    assert edges[root[649]["inputs"][0]["link"]][1:3] == [643, 1]
     assert root[171]["type"] in definitions
     assert root[171]["widgets_values"][0] == preset.filename
     assert root[171]["widgets_values_named"]["unet_name"] == preset.filename

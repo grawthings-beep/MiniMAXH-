@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from foxhunter_batch_gui import build_prompt, run_batch, upload
 
 
-def exported_fixture():
+def exported_fixture(*, mosaic=False):
     # Pull node classes and nested execution IDs from the shipped canvas. This
     # is a focused API-format fixture, not a recording or GPU execution.
     wf = json.loads((ROOT / "workflows/foxhunter_seed_hunter_v3.json").read_text(encoding="utf-8"))
@@ -30,6 +30,16 @@ def exported_fixture():
     api["600"]["inputs"].update(input_1=["125:12", 1], input_2=["133:129", 1], input_3=["143:139", 1])
     api["133:129"]["inputs"].update(noise=["133:128", 0])
     api["34"]["inputs"].update(save_output=False)
+    if mosaic:
+        links = {e[0]: [str(e[1]), e[2]] for e in wf["links"]}
+        api["642"]["inputs"] = ns["642"]["widgets_values_named"]
+        for key in ("643", "644", "645", "646", "647", "649"):
+            api[key]["inputs"] = {p["name"]: links[p["link"]] for p in ns[key]["inputs"]}
+        api["34"]["inputs"]["images"] = links[ns["34"]["inputs"][0]["link"]]
+    else:
+        # Legacy exports have no settings, filter, or report.
+        for key in ("642", "643", "644", "645", "646", "647", "649"):
+            del api[key]
     del api["459"]  # standard (RefMods bypassed) export
     del api["272"]  # FIRST FRAME bypassed
     api.pop("630", None)  # also cover exports from before LOOP was added
@@ -37,6 +47,57 @@ def exported_fixture():
 
 
 class BatchTests(unittest.TestCase):
+    def test_mosaic_keeps_one_final_filter_after_decode_or_loop_trim(self):
+        template = exported_fixture(mosaic=True)
+        template["637"]["inputs"]["enabled"] = True
+        for setting in ("OFF", "Fast", "Precision", "Ultra"):
+            template["642"]["inputs"].update(mode=setting, coverage_preset="WIDE", confidence=.23, block_size=13)
+            for enabled in (False, True):
+                template["630"] = {"class_type": "FoxHunterLoopToggle", "inputs": {"enabled": enabled}}
+                for mode in ("auto", "i2va", "ref2va", "loop"):
+                    with self.subTest(setting=setting, enabled=enabled, mode=mode):
+                        loop = mode == "loop" or (mode == "auto" and enabled)
+                        graph = build_prompt(template, "new.png", "shot", "out", mode=mode)
+                        self.assertEqual(graph["642"], template["642"])
+                        self.assertEqual(graph["643"]["inputs"], {
+                            "mosaic": ["642", 0], "images": ["900009" if loop else "900002", 0], "loop": loop})
+                        self.assertEqual(graph["34"]["inputs"]["images"], ["643", 0])
+                        self.assertEqual(graph["34"]["inputs"]["audio"], ["900009", 1] if loop else ["900003", 0])
+                        self.assertEqual(graph["649"]["inputs"], {"source": ["643", 1]})
+                        self.assertTrue({"630", "633", "644", "645", "646", "647"}.isdisjoint(graph))
+        self.assertEqual(template["643"]["inputs"]["images"], ["633", 0])
+
+    def test_mosaic_does_not_fall_back_to_uncensored_export_on_broken_wiring(self):
+        for missing in ("642", "643", "link"):
+            template = exported_fixture(mosaic=True)
+            template["642"]["inputs"]["mode"] = "Precision"
+            if missing == "link":
+                template["34"]["inputs"]["images"] = ["633", 0]
+            else:
+                del template[missing]
+            with self.assertRaisesRegex(ValueError, "モザイク"):
+                build_prompt(template, "new.png", "shot", "out")
+
+    def test_mosaic_detection_report_reaches_batch_status(self):
+        template = exported_fixture(mosaic=True)
+        template["642"]["inputs"]["mode"] = "Fast"
+        events = []
+
+        def request(base, path, data=None):
+            if path == "/queue":
+                return {"queue_running": [], "queue_pending": []}
+            if path == "/prompt":
+                self.assertEqual(data["prompt"]["649"]["inputs"]["source"], ["643", 1])
+                return {"prompt_id": "job"}
+            self.assertEqual(path, "/history/job")
+            return {"job": {"status": {"status_str": "success", "completed": True},
+                            "outputs": {"34": {"gifs": [{"type": "output", "filename": "ok.mp4"}]},
+                                        "649": {"text": ["AutoMosaic Fast · check"]}}}}
+
+        run_batch(template, [dict(image="a.png", prompt="test")], "test",
+                  lambda *event: events.append(event), request=request)
+        self.assertEqual(events[-1], (0, "保存済み", "ok.mp4\nAutoMosaic Fast · check"))
+
     def test_seed_attention_is_kept_on_preview_2_only_in_every_batch_mode(self):
         template = exported_fixture()
         # API export with #106 bypassed, both original sparse nodes enabled

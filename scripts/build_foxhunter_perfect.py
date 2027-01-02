@@ -7,6 +7,7 @@ from build_foxhunter_extend import graph_tools
 from foxhunter_checkpoints import CHECKPOINTS, DEFAULT_MODEL
 from foxhunter_profiles import AUDIO, CLIP
 from foxhunter_loop_loras import add_loop_loras
+from prepare_foxhunter_workflow import MOSAIC_DEFAULTS
 
 FILENAME = "04_FoxHunter_Perfect_Loop.json"
 PROMPT = """integrated_multimodal_description:
@@ -35,6 +36,8 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
     add(39, "FoxHunterLoopFinishPlan", "⑦ 仕上げ速度  ·  A / B / C 共通", 245,
         ["Standard / 標準 · 2 steps", True, 0.25],
         ["SIGMAS", "refine:BOOLEAN", "compact:BOOLEAN", "attention:FOX_FINISH_POLICY", "optimized:BOOLEAN"])
+    add(50, "FoxHunterMosaicSettings", "自動モザイク · A / B / C 共通 / 一括", 254,
+        list(MOSAIC_DEFAULTS.values()), ["mosaic:FOX_MOSAIC"])
     add(5, "MarkdownNote", "比較の手順", 750, [
         "**A** 元絵から動かし、動いている部分を音ごと使って一周を生成。\n\n"
         "**B** 元絵は外見の参照のみ。開始と終了を固定せず循環生成。\n\n"
@@ -152,19 +155,30 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
     connect(35, images=33, audio=(33, 1), vae=10, audio_vae=11, noise=4, guider=38, sampler=12,
             sigmas=39, refine=(39, 1), compact=(39, 2), optimized=(39, 4))
 
-    for key, slot, save, title in [(36, 3, False, "継ぎ目のみ確認  ·  2周 / 長辺512px以下（仮）"),
-                                    (34, 0, True, "完成版  ·  音声付きMP4")]:
+    # One pass over the final cycle, including RIFE frames. Never send the
+    # finish node's unfiltered check_images to either video encoder.
+    add(51, "FoxHunterMosaic", "モザイク · 仕上げ後の1周のみ処理", 134, [True],
+        ["images:IMAGE", "report:STRING"], ["images:IMAGE", "mosaic:FOX_MOSAIC"])
+    connect(51, images=35, mosaic=50)
+    add(52, "FoxHunterMosaicPreview", "検査用 · 処理後の映像を縮小して2周", 80,
+        [], ["IMAGE"], ["images:IMAGE"])
+    connect(52, images=51)
+    for key, save, title in [(36, False, "継ぎ目のみ確認  ·  2周 / 長辺512px以下（仮）"),
+                             (34, True, "完成版  ·  音声付きMP4")]:
         if save:
             column("09   /   ループ品質検査と保存", 630, "#237561")
+            add(53, "PreviewAny", "モザイク検出結果 · 保存後に目視確認", 244, [],
+                ["STRING"], ["source:STRING"])
+            connect(53, source=(51, 1))
             add(47, "FoxHunterLoopCheck", "仕上げ後の映像と音声を検査  ·  1周分", 141, [],
                 ["report:STRING", "AUDIO"], ["images:IMAGE", "audio:AUDIO", "fps:FLOAT", "method:FOX_METHOD"])
-            connect(47, images=35, audio=(35, 1), fps=(35, 2), method=3)
+            connect(47, images=51, audio=(35, 1), fps=(35, 2), method=3)
             add(49, "PreviewAny", "検査結果  ·  気になる箇所は2周プレビューで確認", 340, [],
                 ["STRING"], ["source:STRING"])
             connect(49, source=47)
             add(48, "FoxHunterLoopRepeat", "⑨ 保存周数  ·  映像＋音声 / 生成は1周のみ", 156, ["1"],
                 ["AUDIO", "loop_count:INT"], ["images:IMAGE", "audio:AUDIO", "fps:FLOAT"])
-            connect(48, images=35, audio=(47, 1), fps=(35, 2))
+            connect(48, images=51, audio=(47, 1), fps=(35, 2))
         add(key, "VHS_VideoCombine", title, 1450, dict(
             frame_rate=24, loop_count=0, filename_prefix="FoxHunter/04" if save else "loop_check",
             format="video/h264-mp4", pix_fmt="yuv420p", crf=12 if save else 20, save_metadata=save,
@@ -172,11 +186,11 @@ def build(model=DEFAULT_MODEL, extra_loras="0", ready_loras=None):
             ["Filenames:VHS_FILENAMES"], ["images:IMAGE", "audio:AUDIO", "meta_batch:VHS_BatchManager",
                                           "vae:VAE", "@frame_rate:FLOAT"] +
                                          (["@loop_count:INT", "@filename_prefix:STRING"] if save else []))
-        connect(key, images=(35, slot), audio=48 if save else (35, slot+1), frame_rate=(35, 2))
+        connect(key, images=51 if save else 52, audio=48 if save else (35, 4), frame_rate=(35, 2))
         if save:
             wire((48, 1), key, "loop_count")
             wire((33, 2), key, "filename_prefix")
-    return dict(id="e45d6955-b8b3-4ec2-8742-6914c5966a12", revision=6, version=0.4,
+    return dict(id="e45d6955-b8b3-4ec2-8742-6914c5966a12", revision=7, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links),
                 extra={"VHS_KeepIntermediate": False, "ds": {"scale": 0.76, "offset": [35, 45]}})

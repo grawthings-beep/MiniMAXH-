@@ -4,15 +4,124 @@ This is an isolated, first-priority RunPod image for the user-supplied workflow.
 It does **not** overwrite the existing stable 04/09 workflows or their Docker
 tags. Choose the workflows at Pod start:
 
-| H3_FOXHUNTER_MODE | Workflows | Model downloads (excluding optional LickingLips) |
+| H3_FOXHUNTER_MODE | Workflows | Model downloads (excluding optional LickingLips and mosaic weights) |
 |---|---|---:|
-| `all` (default) | 00, 01, 02 and 04 | 62.87 GB |
-| `base` | 00, 01 and 04 | 34.33 GB |
-| `swap` | 02 only, no Eros / Mystic / RIFE download | 44.84 GB |
-| `anime` | 03A only by default (no private LoRA, Eros or RIFE) | 42.86 GB |
+| `all` (default) | 00, 01, 02, 04 and 05 | 62.87 GB |
+| `base` | 00, 01, 04 and 05 | 34.33 GB |
+| `swap` | 02 and 05, no Eros / Mystic / RIFE download | 44.84 GB |
+| `anime` | 03A and 05 by default (no private LoRA, Eros or RIFE) | 42.86 GB |
+| `mosaic` | 05 only, no H3 model download | 0 GB |
 
 Shared Qwen and audio VAE weights are only fetched once in `all`. Choose the mode
 before creating a fresh ephemeral Pod. The startup script does not delete saved user workflows.
+
+## 自動モザイク（00・01・04・05）
+
+**既存のMP4だけを加工するなら `H3_FOXHUNTER_MODE=mosaic` で起動し、05を開く。**
+生成・延長もする場合は `all`（既定）または `base` のままでよい。05は全プロファイルで使える。
+新版のPodでワークフロー一覧から開き直す。保存済みの旧グラフやAPI JSONには設定が追加されない。
+05単独でもコンテナ起動時のライセンス・地域の確認は共通（[First run](#first-run)参照）。
+02・03の保存経路にはモザイク設定がないので、出力したMP4を05で加工する。
+
+### 初回準備とモード選択
+
+RunPodの環境変数にSecretを割り当てる。トークン本体をワークフローやプロンプトに書かない。
+
+```text
+CIVITAI_API_TOKEN={{ RUNPOD_SECRET_CIVITAI_TOKEN }}
+HF_TOKEN={{ RUNPOD_SECRET_HF_TOKEN }}
+H3_FOXHUNTER_MOSAIC_PRELOAD=OFF
+```
+
+- 全モード共通の検出モデルはCivitaiから取得（Anime NSFW Detection v5.0、ZIP約18.85 MB）。
+  初回取得に `CIVITAI_API_TOKEN` が必要。モザイクを使わず、事前取得もしない場合は不要。
+- Precision / Ultraはさらに [facebook/sam3.1](https://huggingface.co/facebook/sam3.1) の
+  アクセス承認と、そのアカウントの読み取り権限がある `HF_TOKEN` が必要。重みは共通で約3.50 GB。
+  05単独のFastではSAM用の権限は不要。00・01・04の本体やLoRAに必要な権限は別途用意する。
+- 既定では使うモードの初回実行時にだけ不足分を取得し、`models/auto_mosaic/` で再利用する。
+  起動時に用意するなら `H3_FOXHUNTER_MOSAIC_PRELOAD` を `Fast`、`Precision`、`Ultra` のいずれかに変更。
+  **事前取得は有効化ではない**。実際の処理は各画面の「自動モザイク」→ `mode` で選ぶ。
+
+| mode | 処理 | 実行環境 |
+|---|---|---|
+| OFF | 00・01・04の初期値。加工しない。05では保存せず停止 | 追加モデル不要 |
+| Fast | 05の初期値。全フレームをYOLOで検出（入力サイズ640） | GPUまたはCPU |
+| Precision | YOLO 960＋短い検出抜けでSAM 3.1を使用 | BF16対応CUDA GPU |
+| Ultra | YOLO 1280＋検出抜けを局所拡大で再検査、残る短い抜けをSAM 3.1で前後両方向から照合 | BF16対応CUDA GPU |
+
+640などは検出用のサイズで、完成動画の解像度ではない。対象は性器の3クラス（外陰部・陰茎・睾丸）。
+顔や文字、全身を隠す機能ではない。アニメ向けの検出器で、遮蔽・小さい対象・速い動きでは見落とし得る。
+**クリップ全体で検出ゼロなら、そのクリップの保存を停止する。** 1件以上検出されても全フレームの
+処理範囲が正しいとは限らない。検出結果と保存した全編を公開前に目視確認する。
+
+**検出結果の読み方**：「検出」は最初のYOLO検出があったフレーム数。「局所再検出」「SAM採用」
+「輪郭補間」は抜けを補った件数。補う箇所がなければPrecision / Ultraでも「SAM採用 0件」で正常。
+「対象なし」は補完後もモザイクをかけていないフレーム数で、先頭12件の番号は1始まり。
+実際に対象がないのか、見落としかを該当箇所で確認する。
+
+### まず既定値で試し、必要な項目だけ調整
+
+- `coverage_preset=JUST` は検出輪郭に少し余白を足す。周辺まで広げるなら `WIDE` → `SAFE`。
+  どちらも未検出の対象を新たに検出する設定ではない。
+- `confidence=0.30` は検出の最低信頼度。見落としが多ければ少し下げ、誤検出が多ければ上げる。
+  `iou_threshold=0.50` は重なる候補をまとめる判定で、モザイクの広さとは別。
+- `block_size=20` は画面上のブロック幅（px）。大きいほど粗い。0は短辺÷50、最小10pxの自動設定。
+- `max_gap_frames=3` は同じ対象の検出で前後を挟める短い抜けの補完上限。0で補完しない。
+  長い未検出や片側しか検出できない区間は埋まらない。ループ素材では末尾と先頭も隣として扱う。
+- `device=auto` が標準。Fastだけ `cpu` も選べる。Precision / Ultraは `auto` で対応GPUを使用する。
+
+### 05：既存のMP4を別名保存
+
+1. `05_FoxHunter_AutoMosaic.json` を開き、① **Load Video** にMP4を直接アップロード。
+   ②の初期値 `Fast / JUST` で短い動画を試す。③の `loop` はループ素材だけON。周数は増えない。
+2. 実行後、③の処理済み動画と検出結果を確認する。保存先は `output/FoxHunter/AutoMosaic_*.mp4`。
+   元ファイルは上書きしない。②の設定を変えてやり直すときも、①には加工前の素材を使う。
+
+固定fps（最大240fps）・縦横偶数・4K相当以下のSDR動画に対応。90°単位の回転を反映し、
+全フレームをH.264で再圧縮する。元のfpsとフレーム数を維持し、音声は再圧縮せずコピー。
+無音素材に音声は追加しない。可変fpsや音ずれ、フレーム数の不一致を検出した場合は保存しない。
+トリミングノードは挟まず、必要な区間を固定fpsのMP4にしてから読み込む。
+
+**空き容量の目安**：モザイク処理中はRGB映像を一時ディスクに展開する。最低でも
+`幅 × 高さ × 3 × フレーム数` バイト（1920×1080・30fps・60秒で約11.2 GB）。
+これにモデル・入力・出力・一時ファイルの分も必要。01では連結後の全編、04では仕上げ後の1周分で見積もる。
+
+### 00・01・04：保存時に自動で加工
+
+入力画像・入力動画のプレビューや生成途中のライブ表示にはモザイクはかからない。
+プロンプトやファイル名を共有したくない場合は、VHSの Save Metadata と Metadata Image もOFFにする。
+
+- **00（#642）**：有効なPreview #1〜#3、Single Pass / Final、静止画の各保存経路に共通。
+  生成・拡大用の入力やHandoffの潜在データは加工しない。通常の動画出力先を使う。
+  Seamless Loop（#630）がONなら周回の境界も追跡する。完成版の検出結果は #649。
+  後で01で延長する予定なら、最初から未加工の原版を手元に確保し、必要に応じて05で共有用コピーを作る。
+- **01（#68）**：継ぎ目を補正して連結した後、元動画部分も含めた全編を処理する。
+  共有用は `output/FoxHunter/Extend_Mosaic_*.mp4`。ガイド最終画の表示を止め、
+  `check_join` のプレビューは加工後の映像から作る。**加工前の原版も保存される**（下記）。
+- **04（#50）**：A / B / C 共通。拡大・RIFEが有効ならその後の1周を処理し、
+  末尾と先頭もつないで追跡する。検査・2周プレビュー・完成版はその加工済み映像を使用。
+  ⑨の `plays` を増やしても周ごとの再検出は不要。検出結果（#53）とループの品質検査（#49）は別。
+
+**01をもう一度延長する場合**：①の有効な入力をそのまま残してノード一覧を更新し、
+② `private_source` で前回のレポートに表示された `Continue_*.mp4` を選ぶ。
+①よりこちらが優先される。別の素材を使うときは `Load Video` に戻す。
+前回がモザイクOFFなら従来どおり前回の完成版を①に入れる。加工済みの動画から元の画素は復元できない。
+
+原版は `output` の隣の `.foxhunter-private/`（標準は `/opt/ComfyUI/.foxhunter-private/`）。
+通常の出力一覧には載らないが、暗号化や自動削除はしない。Podを破棄する前に、必要な原版だけを
+非公開で退避する。入力素材や `output/FoxHunter/Handoff/` も加工前の情報を含むため、
+共有するときはフォルダごと渡さず、確認済みの完成MP4だけを選ぶ。
+
+### 00・04を一括処理する場合
+
+一括登録を開く前に、00の #642 または04の #50 で `mode` と範囲を指定する。
+「画像を一括登録」の **全件の自動モザイク** を確認してから送信する。設定は全行共通。
+00はサンプル2の完成版だけが対象で、LOOPを選んだ場合だけ周回の境界も追跡する。
+04は各方式の完成版を処理し、2周プレビューMP4は保存しない。検出結果は進捗欄でも確認できる。
+エラーで停止した場合は保存済みの行を確認し、未完了分を再登録する。
+
+無効にする場合はノードをバイパスせず `mode=OFF` を選択。API JSONを使う場合は更新版で
+設定後に **Export (API)** をやり直す。旧テンプレートは新しいPodでも自動で加工されない。
 
 ## 04 ループ比較（FoxHunter 専用）
 
@@ -236,7 +345,8 @@ validation. Plan for a 150 GB container disk, no persistent volume.
    MiniMax license/territory flags. `HF_TOKEN` also needs read access to
    `uwgm/illustrious` for 00 / 01. The checkpoint is byte-identical to the requested
    CivitAI file but downloaded from its author's Hugging Face repo, so no
-   `CIVITAI_API_TOKEN` is needed for this profile.
+   `CIVITAI_API_TOKEN` is needed for the checkpoint. The optional mosaic detector
+   requires that token for its first download.
 2. Upload a new image in the Fantastic Media Loader. Replace the neutral
    Prompt IDE text with the desired character/scene. The supplied `lunalovegood.wav`
    audio-upload node is muted; upload your own audio before enabling that branch.
@@ -280,7 +390,8 @@ RunPod examples: `runpod-template.foxhunter-community-cu128.example.json` and
   生成MP・LoRAは共通の独立設定。以前の初期値を再現するなら00は0.50MP、01は0.60MP、
   どちらもMystic 0.5に戻す。同じSeedでの比較ではこれらを変更しない。
 - **01のcheck_join**：ONなら完成版に加え、接続前後の短い一時プレビューと検査結果を出す。
-  次の延長には必ず完成版 Extend_*.mp4 を指定する。映像の実際の切替と新規動作・音声の開始が
+  次の延長には短いプレビューではなく、モザイクOFFなら完成版、ONなら② `private_source` の原版を使う。
+  映像の実際の切替と新規動作・音声の開始が
   異なる場合は両地点で、動きの方向・速さ、色、音の段差等を調べる。検査は目安で、
   動きや顔の一致を保証せず、再生成も行わない。検査を省略しても完成MP4は残る。
 
@@ -352,16 +463,18 @@ sharpness_2d=1（1〜6）、Euler 4 steps、start sigma=0.35、2段目のSparse 
 末尾39枚相当の映像・音声latentを `output/FoxHunter/Handoff` に保存する。
 時刻（Pod側）・Preview番号等・解像度とログのファイル名で選ぶ。39枚未満は保存しない。
 これは映像・音声を復元可能なデータ。不要ならOFF。別Podへの自動移動はない。
-Sample #2専用の一括APIはプレビュー経路を省くため、完成MP4から延長する。
+Sample #2専用の一括APIはプレビュー経路を省くため、未加工の完成MP4から延長する。
 
 ## 01_FoxHunter_Extend_AB — 前の動画から続きを作る
 
 新しい FoxHunter イメージで 01 を開き直すこと。
 旧PodへのJSONのコピーだけでは新しい末尾抽出・連結ノードは入らない。
-1回につき1本の連結済み MP4（`output/FoxHunter/Extend_*.mp4`）を保存する。
+1回につき1本の連結済み MP4（`output/FoxHunter/Extend_*.mp4`）を出力する。
+モザイクONでは再延長用に未加工の原版も別途保存する。
 
 1. 左上の **Load Video** に前の完成動画を1本入れる。20秒を超えても切り抜き不要。
-   次の延長も前回の連結済み MP4 をここに指定。動画は元絵欄には入れない。
+   次の延長は前回のモザイクがOFFなら連結済み MP4 をここに指定し、ONなら② `private_source` で原版を選択。
+   動画は元絵欄には入れない。
 2. **A：動画だけ**。画像を入れないか、画像の電源を OFF にする。
    **B：同じ動画＋元絵**。右隣の④に元画像を1枚追加し ON にする。
    動画と元絵は別の入力。元絵は開始位置を上書きしない。RefMod ファイルは不要。
@@ -387,7 +500,7 @@ Sample #2専用の一括APIはプレビュー経路を省くため、完成MP4�
      双方向の光学フローで境界の1枚の置換も試す。対応が悪い場合は補間しない。
    - **color_match=ON**：ガイドの同時刻の重複（推奨39枚）と、その直後の新規動作を別に照合。補正が他のフレームでも有効な場合は、延長側だけで色調を維持する。急なカットや光の変化では補正を抑える。1枚ガイドや短尺では短い補正に戻る。OFFは従来の1枚比較。
    - **階調補正（自動）**：AUTO / STRONG、color_match=ON、FIRST / LOCAL で有効。ガイド5枚以上・追加17枚以上で、新規部分の先頭6枚から、暗部・中間調・明部ごとのずれと小さな色かぶりを測る。続く最大6枚でも改善を確認できた場合だけ、冒頭の数枚の変化に追従したあと、そのショット内で補正を維持する。採用時は検査結果とログに「階調補正」と表示。動きが大きい、照明が変化中、従来補正で十分などの場合は無理に適用しない。追加モデル・環境変数は不要。
-   - **color_reference=FIRST**（推奨）：続けて延長するとき、最初の動画の末尾5枚も構図が似ている場合だけ弱く参照する。完成MP4の description に基準位置を記録するので、次もそのまま①に渡す。再編集などで記録が消えたら、その入力が新しい基準。**LOCAL** は直前の動画だけ、**PULSE** は旧方式（8枚／STRONG 12枚で色補正も解除）。補正するのは保存する映像で、受け渡す潜在は変更しない。
+   - **color_reference=FIRST**（推奨）：続けて延長するとき、最初の動画の末尾5枚も構図が似ている場合だけ弱く参照する。加工前の連結済みMP4の description に基準位置を記録する。再編集などで記録が消えたら、その入力が新しい基準。**LOCAL** は直前の動画だけ、**PULSE** は旧方式（8枚／STRONG 12枚で色補正も解除）。補正するのは保存する映像で、受け渡す潜在は変更しない。
    - **repair_audio=ON**：前後に音があり、接続点付近で10〜180msだけ途切れた場合に、周囲の静かな音の断片で補う。セリフの復元ではない。意図的な短い無音を残すならOFF。両補正ともCPU処理で、`seam_mode=OFF` では無効。
    - **check_join=ON**：完成MP4で映像切替と新規動作の直後、8枚後、24枚後の色を検査。肌・影・背景などは色と位置による推定で、動きが大きいと「判定外」になる。警告時はプレビューも確認する。検査OFFでも補正は有効。元動画がBT.709の限定レンジなら、保存時の変換とプレビューの色指定も揃える。
    - 元ファイルは上書きしない。どのモードも総尺・音声の接続位置は共通。

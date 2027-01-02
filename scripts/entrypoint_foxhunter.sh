@@ -35,10 +35,19 @@ test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/extend.py"
 test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/swap.py"
 test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/loop_guide.py"
 test -f "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/loop_finish.py"
-mkdir -p "${MODEL_DIR}" "${COMFYUI_ROOT}/input" "${COMFYUI_ROOT}/output" \
+for part in mosaic mosaic_video mosaic_worker mosaic_detect mosaic_track mosaic_sam; do
+  test -s "${COMFYUI_ROOT}/custom_nodes/foxhunter_compat/${part}.py"
+done
+export COMFYUI_MODEL_DIR="${MODEL_DIR}"
+mkdir -p "${MODEL_DIR}/auto_mosaic" "${COMFYUI_ROOT}/input" "${COMFYUI_ROOT}/output" \
   "${COMFYUI_ROOT}/temp" "${COMFYUI_ROOT}/user/default/workflows"
 python "${ROOT}/scripts/verify_foxhunter.py" --workflow "${WORKFLOW}" --manifest "${MANIFEST}"
 MODE="${H3_FOXHUNTER_MODE:-all}"
+PRELOAD="${H3_FOXHUNTER_MOSAIC_PRELOAD:-OFF}"
+case "${PRELOAD}" in
+  OFF|Fast|Precision|Ultra) ;;
+  *) echo "[mosaic] H3_FOXHUNTER_MOSAIC_PRELOAD: OFF, Fast, Precision or Ultra" >&2; exit 64 ;;
+esac
 CHECKPOINT="${H3_FOXHUNTER_MODEL:-eros-beta5}"
 WF_DIR="${COMFYUI_ROOT}/user/default/workflows"
 MANIFEST="$(mktemp /tmp/foxhunter-selected.XXXXXXXX)"
@@ -47,8 +56,10 @@ trap 'rm -f -- "${MANIFEST}" "${READY_LORAS}"' EXIT
 PROFILE_ARGS=(--mode "${MODE}" --anime "${H3_ANIME_MODEL:-}")
 EXTRA_LORAS="${H3_FOXHUNTER_EXTRA_LORAS:-0}"
 SEED_ARGS=("${PROFILE_ARGS[@]}" --model "${CHECKPOINT}" --extra-loras "${EXTRA_LORAS}")
-python "${ROOT}/scripts/foxhunter_profiles.py" "${SEED_ARGS[@]}" \
-  --models "${MODEL_DIR}" --output "${MANIFEST}"
+if [[ "${MODE}" != mosaic ]]; then
+  python "${ROOT}/scripts/foxhunter_profiles.py" "${SEED_ARGS[@]}" \
+    --models "${MODEL_DIR}" --output "${MANIFEST}"
+fi
 if [[ "${MODE}" == anime ]]; then
   export H3_LICKING_LIPS=0
 fi
@@ -63,6 +74,8 @@ if [[ "${MODE}" == base || "${MODE}" == all ]]; then
 fi
 
 install_workflows() {
+  python "${ROOT}/scripts/build_foxhunter_mosaic.py" --output-dir "${WF_DIR}"
+  if [[ "${MODE}" == mosaic ]]; then return 0; fi
   local ready_args=()
   if [[ "${MINIMAX_H3_ENTRYPOINT_SMOKE:-0}" != 1 ]]; then
     ready_args=(--ready-loras "${READY_LORAS}")
@@ -87,19 +100,29 @@ if [[ "${MINIMAX_H3_ENTRYPOINT_SMOKE:-0}" == "1" ]]; then
   exit 0
 fi
 
-PREFLIGHT=(--manifest "${MANIFEST}" --model-dir "${MODEL_DIR}"
-  --json-out "${COMFYUI_ROOT}/user/default/foxhunter_runtime_profile.json")
-if [[ "${REQUIRE_COMFY_KITCHEN_CUDA:-0}" == "1" ]]; then
-  PREFLIGHT+=(--require-comfy-kitchen-cuda)
+prepare_generation() {
+  if [[ "${MODE}" == mosaic ]]; then
+    echo "[foxhunter] 05 only; skipping H3 model downloads"
+    return 0
+  fi
+  local PREFLIGHT=(--manifest "${MANIFEST}" --model-dir "${MODEL_DIR}"
+    --json-out "${COMFYUI_ROOT}/user/default/foxhunter_runtime_profile.json")
+  if [[ "${REQUIRE_COMFY_KITCHEN_CUDA:-0}" == "1" ]]; then
+    PREFLIGHT+=(--require-comfy-kitchen-cuda)
+  fi
+  python "${ROOT}/scripts/preflight.py" "${PREFLIGHT[@]}"
+  python "${ROOT}/scripts/download_foxhunter_models.py" --manifest "${MANIFEST}" --root "${MODEL_DIR}" \
+    --ready-loras "${READY_LORAS}"
+  if [[ "${MODE}" == base || "${MODE}" == all ]]; then
+    python "${ROOT}/scripts/extract_foxhunter_rife.py" \
+      --archive "${MODEL_DIR}/rife/RIFEv4.26_0921.zip" \
+      --target "${MODEL_DIR}/rife/flownet.pkl"
+  fi
+}
+if [[ "${PRELOAD}" != OFF ]]; then
+  python "${ROOT}/scripts/foxhunter_mosaic_models.py" "${PRELOAD}"
 fi
-python "${ROOT}/scripts/preflight.py" "${PREFLIGHT[@]}"
-python "${ROOT}/scripts/download_foxhunter_models.py" --manifest "${MANIFEST}" --root "${MODEL_DIR}" \
-  --ready-loras "${READY_LORAS}"
-if [[ "${MODE}" == base || "${MODE}" == all ]]; then
-  python "${ROOT}/scripts/extract_foxhunter_rife.py" \
-    --archive "${MODEL_DIR}/rife/RIFEv4.26_0921.zip" \
-    --target "${MODEL_DIR}/rife/flownet.pkl"
-fi
+prepare_generation
 install_workflows
 rm -f -- "${MANIFEST}" "${READY_LORAS}"
 trap - EXIT

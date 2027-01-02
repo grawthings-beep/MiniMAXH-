@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from uuid import uuid4
 
 import numpy as np
 
@@ -170,18 +171,24 @@ def prepare_seam(src, frames, mode, color_match=True, color_reference="FIRST"):
 
 
 def _video_encoding(src):
+    return stream_encoding(src.stream)
+
+
+def stream_encoding(stream, *, timescale=24000):
     # H3's tagged HD output is limited-range BT.709. A raw RGB pipe otherwise
     # defaults to a different YUV matrix, even if the concatenated MP4 inherits
     # the source's 709 tag. Both segments must describe the same conversion.
-    if src.stream.get("color_space") != "bt709" or src.stream.get("color_range") == "pc":
-        return "", ENCODE
+    encoding = ENCODE.copy()
+    encoding[encoding.index("-video_track_timescale") + 1] = str(timescale)
+    if stream.get("color_space") != "bt709" or stream.get("color_range") == "pc":
+        return "", encoding
     # Convert pixels in scale. Set *frame* properties after format negotiation:
     # on FFmpeg 8.1 encoder flags alone can leave the tail's H.264 VUI unset.
     filters = (":out_color_matrix=bt709:out_range=tv,format=yuv420p,"
                "setparams=range=limited:colorspace=bt709")
-    args = [*ENCODE, "-colorspace", "bt709", "-color_range", "tv"]
+    args = [*encoding, "-colorspace", "bt709", "-color_range", "tv"]
     for field, param in (("color_primaries", "color_primaries"), ("color_transfer", "color_trc")):
-        if src.stream.get(field) == "bt709":
+        if stream.get(field) == "bt709":
             filters += f":{param}=bt709"
             args.extend([f"-{param}", "bt709"])
     return filters, args
@@ -381,12 +388,21 @@ class FoxHunterVideoTail:
                 "optional": {"method": (["GUIDE", "MASK_39"],),
                              "handoff": (tails.options(), {"default": "MP4"}),
                              "size_mode": (["AUTO", "MP"], {"default": "AUTO",
-                                            "tooltip": "AUTO: 前回の1段目に合わせる。MP: 従来のMP指定。"})}}
+                                            "tooltip": "AUTO: 前回の1段目に合わせる。MP: 従来のMP指定。"}),
+                             "private_source": (["Load Video", *private_sources()], {
+                                 "default": "Load Video",
+                                 "tooltip": "再延長：更新後に前回の加工前MP4を選ぶと①より優先します。"})}}
 
-    def extract(self, video, frames, megapixels, method="GUIDE", handoff="MP4", size_mode="AUTO"):
+    def extract(self, video, frames, megapixels, method="GUIDE", handoff="MP4", size_mode="AUTO",
+                private_source="Load Video"):
         import torch
         from .extend_size import pick_size
-        path = video.get_stream_source()
+        if private_source == "Load Video":
+            path = video.get_stream_source()
+        else:
+            if private_source not in private_sources():
+                raise ValueError("再延長用の原版がありません。更新して private_source を選び直してください。")
+            path = private_directory() / private_source
         if not isinstance(path, (str, Path)):
             raise ValueError("Load Video からファイルを直接接続してください。")
         src = inspect_source(path, tails.FRAMES if method == "MASK_39" else frames)
@@ -468,6 +484,40 @@ class FoxHunterExtendSelect:
         return (refined,)
 
 
+def private_directory():
+    import folder_paths
+    # Not an output, temp or input path: ComfyUI must not publish these files.
+    root = Path(folder_paths.get_output_directory()).resolve().parent / ".foxhunter-private"
+    if root.is_symlink():
+        raise ValueError("原版の保存先にシンボリックリンクは使えません。")
+    return root
+
+
+def private_sources():
+    return sorted((p.name for p in private_directory().glob("Continue_*.mp4")
+                   if p.is_file() and not p.is_symlink()), reverse=True)
+
+
+class FoxHunterGuidePreview:
+    """Preserve 01's ordinary preview but never cache an unfiltered guide when active."""
+    CATEGORY = "FoxHunter/extend"
+    FUNCTION = "preview"
+    RETURN_TYPES = ()
+    OUTPUT_NODE = True
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"images": ("IMAGE",), "mosaic": ("FOX_MOSAIC",)},
+                "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"}}
+
+    def preview(self, images, mosaic, prompt=None, extra_pnginfo=None):
+        if mosaic.mode != "OFF":
+            return {"ui": {"images": []}}
+        from nodes import PreviewImage
+        result = PreviewImage().save_images(images, prompt=prompt, extra_pnginfo=extra_pnginfo)
+        return {"ui": result["ui"]}
+
+
 class FoxHunterAppendVideo:
     CATEGORY = "FoxHunter/extend"
     FUNCTION = "save"
@@ -486,21 +536,36 @@ class FoxHunterAppendVideo:
                              "repair_audio": ("BOOLEAN", {"default": True,
                                                "tooltip": "境界の短い無音を前後の静かな音で補う。尺は固定。"}),
                              "color_reference": (["FIRST", "LOCAL", "PULSE"], {"default": "FIRST",
-                                                 "tooltip": "FIRST: 初回＋直前 / LOCAL: 直前のみ / PULSE: 旧短時間補正"})}}
+                                                 "tooltip": "FIRST: 初回＋直前 / LOCAL: 直前のみ / PULSE: 旧短時間補正"}),
+                             "mosaic": ("FOX_MOSAIC",)}}
 
     def save(self, source, images, audio, seam_mode="OFF", samples=None, save_handoff=True,
-             check_join=False, color_match=True, repair_audio=True, color_reference="FIRST"):
+             check_join=False, color_match=True, repair_audio=True, color_reference="FIRST", mosaic=None):
         import folder_paths
+        active = mosaic is not None and mosaic.mode != "OFF"
+        prefix = "FoxHunter/Extend_Mosaic" if active else "FoxHunter/Extend"
         directory, name, counter, subfolder, _ = folder_paths.get_save_image_path(
-            "FoxHunter/Extend", folder_paths.get_output_directory(), source.width, source.height)
+            prefix, folder_paths.get_output_directory(), source.width, source.height)
         filename = f"{name}_{counter:05}_.mp4"
         pcm = audio["waveform"][0].detach().float().cpu().numpy().T
         if pcm.shape[1] == 1:
             pcm = np.repeat(pcm, 2, axis=1)
         target = Path(directory) / filename
         audit = {}
-        join(source, images, pcm, audio["sample_rate"], target, seam_mode, audit=audit,
-             color_match=color_match, repair_audio=repair_audio, color_reference=color_reference)
+        options = dict(seam_mode=seam_mode, audit=audit, color_match=color_match,
+                       repair_audio=repair_audio, color_reference=color_reference)
+        if active:
+            from .mosaic_video import filter_file
+            private = private_directory()
+            private.mkdir(mode=0o700, exist_ok=True)
+            clean = private / f"Continue_{target.stem}{uuid4().hex[:10]}.mp4"
+            with tempfile.TemporaryDirectory(dir=private) as scratch:
+                joined = Path(scratch) / "joined.mp4"
+                join(source, images, pcm, audio["sample_rate"], joined, **options)
+                mosaic_report = filter_file(joined, target, mosaic, loop=False)
+                joined.replace(clean)
+        else:
+            join(source, images, pcm, audio["sample_rate"], target, **options)
         if samples is not None and save_handoff:
             tails.save_tail(samples, Path(filename).stem)
         movies = [{"filename": filename, "subfolder": subfolder, "type": "output"}]
@@ -518,4 +583,7 @@ class FoxHunterAppendVideo:
                 report += f"\n次の色基準：{audit['anchor_end']/FPS:.3f}秒までの5枚"
             if preview:
                 movies.append(preview)
+        if active:
+            report += (f"\n{mosaic_report}\n再延長：①はそのまま、更新後に② private_source で "
+                       f"{clean.name} を選択。\n加工前の原版（共有注意）：{clean}")
         return {"ui": {"images": movies, "animated": (True,)}, "result": (report,)}

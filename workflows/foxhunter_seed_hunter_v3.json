@@ -1,8 +1,8 @@
 {
   "id": "366cd2a2-d9b7-4510-88ea-6fba134b0e3e",
-  "revision": 2,
-  "last_node_id": 641,
-  "last_link_id": 82455,
+  "revision": 3,
+  "last_node_id": 649,
+  "last_link_id": 82471,
   "nodes": [
     {
       "id": 180,
@@ -11000,8 +11000,7 @@
           "shape": 3,
           "type": "IMAGE",
           "links": [
-            81265,
-            81266
+            82468
           ]
         }
       ],
@@ -11527,7 +11526,12 @@
             82436,
             82439,
             82441,
-            82442
+            82442,
+            82458,
+            82461,
+            82464,
+            82467,
+            82470
           ]
         }
       ],
@@ -11710,7 +11714,7 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            17694
+            82456
           ]
         },
         {
@@ -11770,7 +11774,7 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            1268
+            82459
           ]
         },
         {
@@ -11830,7 +11834,7 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            1505
+            82462
           ]
         },
         {
@@ -11890,7 +11894,7 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            1277
+            82465
           ]
         },
         {
@@ -12159,6 +12163,405 @@
       },
       "color": "#16433b",
       "bgcolor": "#18332f"
+    },
+    {
+      "id": 642,
+      "type": "FoxHunterMosaicSettings",
+      "title": "自動モザイク · 00 プレビュー / 完成版 / 一括",
+      "pos": [
+        4908,
+        4668
+      ],
+      "size": [
+        504,
+        254
+      ],
+      "order": 185,
+      "flags": {
+        "collapsed": false
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterMosaicSettings"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "mosaic",
+          "type": "FOX_MOSAIC",
+          "links": [
+            82457,
+            82460,
+            82463,
+            82466,
+            82469
+          ]
+        }
+      ],
+      "widgets_values": [
+        "OFF",
+        "JUST",
+        0.3,
+        0.5,
+        20,
+        3,
+        "auto"
+      ],
+      "widgets_values_named": {
+        "mode": "OFF",
+        "coverage_preset": "JUST",
+        "confidence": 0.3,
+        "iou_threshold": 0.5,
+        "block_size": 20,
+        "max_gap_frames": 3,
+        "device": "auto"
+      },
+      "color": "#16433b",
+      "bgcolor": "#18332f"
+    },
+    {
+      "id": 643,
+      "type": "FoxHunterMosaic",
+      "title": "モザイク · 完成版",
+      "pos": [
+        8016,
+        5244
+      ],
+      "size": [
+        300,
+        134
+      ],
+      "order": 186,
+      "flags": {
+        "collapsed": false
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterMosaic"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82456
+        },
+        {
+          "name": "mosaic",
+          "type": "FOX_MOSAIC",
+          "link": 82457
+        },
+        {
+          "name": "loop",
+          "type": "BOOLEAN",
+          "link": 82458,
+          "widget": {
+            "name": "loop"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            17694
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            82471
+          ]
+        }
+      ],
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "loop": false
+      }
+    },
+    {
+      "id": 644,
+      "type": "FoxHunterMosaic",
+      "title": "モザイク · Preview 1",
+      "pos": [
+        4284,
+        6612
+      ],
+      "size": [
+        300,
+        134
+      ],
+      "order": 187,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterMosaic"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82459
+        },
+        {
+          "name": "mosaic",
+          "type": "FOX_MOSAIC",
+          "link": 82460
+        },
+        {
+          "name": "loop",
+          "type": "BOOLEAN",
+          "link": 82461,
+          "widget": {
+            "name": "loop"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            1268
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "loop": false
+      }
+    },
+    {
+      "id": 645,
+      "type": "FoxHunterMosaic",
+      "title": "モザイク · Preview 2",
+      "pos": [
+        5136,
+        6612
+      ],
+      "size": [
+        300,
+        134
+      ],
+      "order": 188,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterMosaic"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82462
+        },
+        {
+          "name": "mosaic",
+          "type": "FOX_MOSAIC",
+          "link": 82463
+        },
+        {
+          "name": "loop",
+          "type": "BOOLEAN",
+          "link": 82464,
+          "widget": {
+            "name": "loop"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            1505
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "loop": false
+      }
+    },
+    {
+      "id": 646,
+      "type": "FoxHunterMosaic",
+      "title": "モザイク · Preview 3",
+      "pos": [
+        5988,
+        6612
+      ],
+      "size": [
+        300,
+        134
+      ],
+      "order": 189,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "FoxHunterMosaic"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82465
+        },
+        {
+          "name": "mosaic",
+          "type": "FOX_MOSAIC",
+          "link": 82466
+        },
+        {
+          "name": "loop",
+          "type": "BOOLEAN",
+          "link": 82467,
+          "widget": {
+            "name": "loop"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            1277
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "loop": false
+      }
+    },
+    {
+      "id": 647,
+      "type": "FoxHunterMosaic",
+      "title": "モザイク · 静止画",
+      "pos": [
+        7332,
+        7116
+      ],
+      "size": [
+        300,
+        134
+      ],
+      "order": 190,
+      "flags": {
+        "collapsed": true
+      },
+      "mode": 4,
+      "properties": {
+        "Node name for S&R": "FoxHunterMosaic"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 82468
+        },
+        {
+          "name": "mosaic",
+          "type": "FOX_MOSAIC",
+          "link": 82469
+        },
+        {
+          "name": "loop",
+          "type": "BOOLEAN",
+          "link": 82470,
+          "widget": {
+            "name": "loop"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            81265,
+            81266
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [
+        false
+      ],
+      "widgets_values_named": {
+        "loop": false
+      }
+    },
+    {
+      "id": 649,
+      "type": "PreviewAny",
+      "title": "完成版 · モザイク検出結果 / 保存後に目視確認",
+      "pos": [
+        8016,
+        5448
+      ],
+      "size": [
+        552,
+        310
+      ],
+      "order": 191,
+      "flags": {
+        "collapsed": false
+      },
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "inputs": [
+        {
+          "name": "source",
+          "type": "STRING",
+          "link": 82471
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": []
     }
   ],
   "links": [
@@ -12220,7 +12623,7 @@
     ],
     [
       1268,
-      634,
+      644,
       0,
       18,
       0,
@@ -12244,7 +12647,7 @@
     ],
     [
       1277,
-      636,
+      646,
       0,
       144,
       0,
@@ -12308,7 +12711,7 @@
     ],
     [
       1505,
-      635,
+      645,
       0,
       134,
       0,
@@ -12572,7 +12975,7 @@
     ],
     [
       17694,
-      633,
+      643,
       0,
       34,
       0,
@@ -13284,7 +13687,7 @@
     ],
     [
       81265,
-      611,
+      647,
       0,
       602,
       0,
@@ -13292,7 +13695,7 @@
     ],
     [
       81266,
-      611,
+      647,
       0,
       603,
       0,
@@ -14593,6 +14996,134 @@
       641,
       1,
       "MODEL"
+    ],
+    [
+      82456,
+      633,
+      0,
+      643,
+      0,
+      "IMAGE"
+    ],
+    [
+      82457,
+      642,
+      0,
+      643,
+      1,
+      "FOX_MOSAIC"
+    ],
+    [
+      82458,
+      630,
+      0,
+      643,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82459,
+      634,
+      0,
+      644,
+      0,
+      "IMAGE"
+    ],
+    [
+      82460,
+      642,
+      0,
+      644,
+      1,
+      "FOX_MOSAIC"
+    ],
+    [
+      82461,
+      630,
+      0,
+      644,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82462,
+      635,
+      0,
+      645,
+      0,
+      "IMAGE"
+    ],
+    [
+      82463,
+      642,
+      0,
+      645,
+      1,
+      "FOX_MOSAIC"
+    ],
+    [
+      82464,
+      630,
+      0,
+      645,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82465,
+      636,
+      0,
+      646,
+      0,
+      "IMAGE"
+    ],
+    [
+      82466,
+      642,
+      0,
+      646,
+      1,
+      "FOX_MOSAIC"
+    ],
+    [
+      82467,
+      630,
+      0,
+      646,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82468,
+      611,
+      0,
+      647,
+      0,
+      "IMAGE"
+    ],
+    [
+      82469,
+      642,
+      0,
+      647,
+      1,
+      "FOX_MOSAIC"
+    ],
+    [
+      82470,
+      630,
+      0,
+      647,
+      2,
+      "BOOLEAN"
+    ],
+    [
+      82471,
+      643,
+      1,
+      649,
+      0,
+      "STRING"
     ]
   ],
   "groups": [

@@ -52,12 +52,30 @@ def resolve_mode(template, mode="auto"):
     return "i2va"
 
 
+def _mosaic_filter(graph, perfect):
+    """Accept pre-mosaic exports; never silently prune a configured filter."""
+    settings, key = ("50", "51") if perfect else ("642", "643")
+    save = graph.get("34", {}).get("inputs", {})
+    classes = {"FoxHunterMosaicSettings", "FoxHunterMosaic", "FoxHunterMosaicPreview"}
+    if save.get("images") != [key, 0] and not any(
+            isinstance(node, dict) and node.get("class_type") in classes for node in graph.values()):
+        return None
+    panel = graph.get(settings, {})
+    node = graph.get(key, {})
+    if (panel.get("class_type") != "FoxHunterMosaicSettings" or not panel.get("inputs", {}).get("mode")
+            or node.get("class_type") != "FoxHunterMosaic"
+            or node.get("inputs", {}).get("mosaic") != [settings, 0] or save.get("images") != [key, 0]):
+        raise ValueError(f"モザイク設定 #{settings} → #{key} → 保存 #34 の配線を確認してください。")
+    return key
+
+
 def build_prompt(template, image, prompt, prefix, *, mode="auto"):
     """Work from the *compiled* FoxHunter graph, retaining sampler/model settings."""
     if not isinstance(template, dict) or isinstance(template.get("nodes"), list):
         raise ValueError("通常のワークフローJSONではなく Export (API) で保存したJSONを指定してください。")
     mode = resolve_mode(template, mode)
     graph = copy.deepcopy(template)
+    mosaic = _mosaic_filter(graph, mode in PERFECT)
     if mode in PERFECT:
         for key, kind in (("1", "LoadImage"), ("2", "FoxHunterLoopPlan"), ("33", "FoxHunterPerfectSelect"),
                           ("35", "FoxHunterPerfectFinish"), ("34", "VHS_VideoCombine")):
@@ -68,6 +86,12 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
         graph["3"]["inputs"]["method"] = PERFECT[mode]
         graph["34"]["inputs"].update(filename_prefix=prefix + "_" + mode, save_output=True)
         graph.pop("36", None)  # no temporary two-cycle movie during bulk jobs
+        if mosaic:
+            graph[mosaic]["inputs"].update(images=["35", 0], loop=True)
+            if graph.get("52", {}).get("class_type") == "FoxHunterMosaicPreview":
+                graph.pop("52")
+            for key in ("47", "48"):
+                graph[key]["inputs"]["images"] = [mosaic, 0]
         return graph
     if mode in COMPARISONS:
         raise ValueError("比較生成は方式ごとに1件ずつ送信してください。")
@@ -167,6 +191,10 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
             "fps": float(save["frame_rate"]), "enabled": True,
         }}
         save.update(images=["900009", 0], audio=["900009", 1])
+    if mosaic:
+        # Always follow this row's mode, not the previous canvas's #630.
+        graph[mosaic]["inputs"].update(images=save["images"], loop=mode == "loop")
+        save["images"] = [mosaic, 0]
     for key in ("meta_batch", "vae"):
         save.pop(key, None)
 
@@ -182,6 +210,9 @@ def build_prompt(template, image, prompt, prefix, *, mode="auto"):
                     raise ValueError(f"参照先ノード {value[0]} がありません。API形式で再出力してください。")
                 visit(value[0])
     visit("34")
+    if mosaic and graph.get("649", {}).get("class_type") == "PreviewAny":
+        graph["649"]["inputs"]["source"] = [mosaic, 1]
+        visit("649")
     if {k for k, n in needed.items() if n["class_type"] == "SamplerCustomAdvanced"} != {"133:129", "135:26"}:
         raise ValueError("サンプル2＋第2パス以外のサンプラーに依存しています")
     return needed
@@ -212,6 +243,11 @@ def await_mp4(base, job, request, pause):
             for f in outputs.get("34", {}).get("gifs", []):
                 if f.get("type") == "output" and f.get("filename", "").lower().endswith(".mp4"):
                     path = "/".join(x for x in (f.get("subfolder"), f["filename"]) if x)
+                    for key in ("649", "53"):
+                        note = outputs.get(key, {}).get("text", [])
+                        if (note and isinstance(note[0], str) and note[0].startswith("AutoMosaic ")
+                                and not note[0].startswith("AutoMosaic OFF")):
+                            path += "\n" + note[0]
                     result = outputs.get("49", {}).get("text", [])
                     if result and isinstance(result[0], str) and result[0].startswith("[04 "):
                         return path + "\n" + result[0]

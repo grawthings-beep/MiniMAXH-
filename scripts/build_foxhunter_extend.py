@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from foxhunter_checkpoints import CHECKPOINTS, DEFAULT_MODEL
-from prepare_foxhunter_workflow import MYSTIC
+from prepare_foxhunter_workflow import MOSAIC_DEFAULTS, MYSTIC
 
 ROOT = Path(__file__).resolve().parents[1]
 FILENAME = "01_FoxHunter_Extend_AB.json"
@@ -62,6 +62,12 @@ def graph_tools():
     return nodes, links, groups, column, add, wire
 
 
+def add_mosaic_settings(add, key, title, mode="OFF"):
+    values = dict(MOSAIC_DEFAULTS, mode=mode)
+    node = add(key, "FoxHunterMosaicSettings", title, 262, list(values.values()), ["mosaic:FOX_MOSAIC"])
+    node.update(widgets_values_named=values, color="#16433b", bgcolor="#18332f")
+
+
 def build(model=DEFAULT_MODEL):
     preset = CHECKPOINTS[model]
     nodes, links, groups, column, add, wire = graph_tools()
@@ -77,8 +83,8 @@ def build(model=DEFAULT_MODEL):
     add(1, "LoadVideo", "① 前の MP4  ·  20秒以上もここに入れる", 800, [], ["VIDEO"])
     add(63, "FoxHunterLinearProfile", "HQ  /  自動RefMod・仕上げ上限・分割3D", 184,
         [True, 1., 2.6, True], ["profile:FOX_LINEAR"])
-    add(15, "FoxHunterVideoTail", "② 引継ぎ  /  AUTO＝前回の1段目に合わせる", 280,
-        [22, 0.65, "MASK_39", "MP4", "AUTO"],
+    add(15, "FoxHunterVideoTail", "② 引継ぎ  /  AUTO＝前回の1段目に合わせる", 308,
+        [22, 0.65, "MASK_39", "MP4", "AUTO", "Load Video"],
         ["source:FOX_SOURCE", "guide:IMAGE", "guide_audio:AUDIO", "overlap:INT"], ["video:VIDEO"])
     wire(1, 15, "video")
     add(54, "FoxHunterExtendPlan", "③ AI拡大 ON / OFF  ·  このmax_mpはLegacy専用", 195, [True, 1.6],
@@ -88,7 +94,8 @@ def build(model=DEFAULT_MODEL):
     wire((15, 1), 54, "guide")
     add(55, "FoxHunterUpscaleChoice", "Legacy専用  ·  シャープさは2Dのみ", 118,
         ["LBH 2D", 1], ["FOX_UPSCALE"])
-    add(2, "MarkdownNote", "長尺の使い方", 524, [
+    add_mosaic_settings(add, 68, "自動モザイク  ·  連結後の全編 / 既定 OFF")
+    add(2, "MarkdownNote", "長尺の使い方", 675, [
         "### 動画は左上の Load Video だけに入れます。\n"
         "HQ：上のmax_mpまで分割3D＋2step・音声固定。元絵を④に入れると自動RefMod。"
         "Legacy：③のmax_mpと07の従来設定。LoRAは⑤で調整。\n\n"
@@ -98,7 +105,11 @@ def build(model=DEFAULT_MODEL):
         "megapixels＝1段目の上限、max_mp＝2段目の目安。完成動画は元の縦横サイズ・24 fps。\n\n"
         "③ ON：元動画のサイズまで続きだけを拡大。1段目が同じサイズなら自動省略。\n"
         "OFF：従来の1パス。OOMならmax_mpか追加秒数を下げます。\n\n"
-        "重複分は自動除去、音は20msクロスフェード。次回は完成MP4を左上に入れ直します。\n"
+        "重複分は自動除去、音は20msクロスフェード。モザイク OFF のときは次回も完成MP4を①に入れます。\n\n"
+        "**モザイク ON**：全編を連結後に処理。検出漏れがないか完成版を確認してください。"
+        "再延長は①を残して更新し、② private_source で右端のレポートにある加工前の原版を選択。"
+        "原版は出力フォルダの隣の .foxhunter-private に残ります。共有に注意してください。"
+        "別の動画に戻すときは Load Video を選択。\n\n"
         "右端 08 の seam_mode で継ぎ目補正を切り替えます（既定 AUTO）。"
         "check_join ONなら完成版と短い接続プレビューを表示します。"])
     column("02   /   元絵・声質参照（任意）と尺", 680, "#287962")
@@ -124,8 +135,10 @@ def build(model=DEFAULT_MODEL):
                                 h3_prompt_ide_rich_text=True, h3_prompt_ide_references_open=False)
     add(12, "ImageFromBatch", "ガイド最終画", 110, [-1, 1], ["IMAGE"], ["image:IMAGE"])
     wire((15, 1), 12, "image")
-    add(9, "PreviewImage", "つなぎ位置の確認  ·  ガイド最終画", 480, [], inputs=["images:IMAGE"])
+    add(9, "FoxHunterGuidePreview", "ガイド最終画  ·  モザイク使用時は非表示", 480, [],
+        inputs=["images:IMAGE", "mosaic:FOX_MOSAIC"])
     wire(12, 9, "images")
+    wire(68, 9, "mosaic")
 
     column("04   /   参照素材と生成サイズ", 422, "#405876")
     add(10, "MiniMaxH3ReferenceSplitter", "元絵と声の見本を取り出す", 450, [],
@@ -255,14 +268,15 @@ def build(model=DEFAULT_MODEL):
         "映像の一致度が低い場合は補正を見送ります。尺はどのモードでも同じ。"])
     add(52, "FoxHunterAppendVideo", "完成MP4 ＋ 継ぎ目プレビュー  ·  24 fps", 1072,
         ["AUTO", True, True, True, True, "FIRST"], ["report:STRING"],
-        inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO", "samples:LATENT"])
+        inputs=["source:FOX_SOURCE", "images:IMAGE", "audio:AUDIO", "samples:LATENT", "mosaic:FOX_MOSAIC"])
+    wire(68, 52, "mosaic")
     wire(62, 52, "samples")
     wire(15, 52, "source")
     wire(42, 52, "images")
     wire(43, 52, "audio")
-    add(66, "PreviewAny", "接続検査  ·  局所色・動き・音", 570, [], ["STRING"], ["source:STRING"])
+    add(66, "PreviewAny", "接続検査  ·  モザイク結果と再延長用の原版", 756, [], ["STRING"], ["source:STRING"])
     wire(52, 66, "source")
-    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=10, version=0.4,
+    return dict(id="a89dc574-7278-49cf-8803-93f4c44528d3", revision=11, version=0.4,
                 nodes=list(nodes.values()), links=links, groups=groups, config={},
                 last_node_id=max(nodes), last_link_id=len(links), extra={"ds": {"scale": 0.76, "offset": [35, 45]}})
 

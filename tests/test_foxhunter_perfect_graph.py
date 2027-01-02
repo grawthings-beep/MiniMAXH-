@@ -24,6 +24,9 @@ class PerfectGraph(unittest.TestCase):
             self.api[str(dst)]["inputs"][name] = [str(src), slot]
         self.api["2"]["inputs"]["duration"] = "6.375 s"
         self.api["3"]["inputs"]["method"] = "A - AV Bridge"
+        self.api["50"]["inputs"] = dict(zip(
+            NODE_CLASS_MAPPINGS["FoxHunterMosaicSettings"].INPUT_TYPES()["required"], self.nodes[50]["widgets_values"]))
+        self.api["51"]["inputs"]["loop"] = self.nodes[51]["widgets_values"][0]
 
     def test_serialized(self):
         self.assertEqual(len(self.wf["nodes"]), len(self.nodes))
@@ -79,15 +82,20 @@ class PerfectGraph(unittest.TestCase):
         self.assertEqual(self.api["46"]["inputs"], {"samples": ["45", 0], "vae": ["10", 0], "audio_vae": ["11", 0]})
         self.assertEqual(get(33, "c_images"), ["46", 0])
         self.assertEqual(get(33, "c_audio"), ["46", 1])
-        for key, i in ((34, 0), (36, 3)):
-            self.assertEqual(get(key, "images"), ["35", i])
+        self.assertEqual(self.nodes[50]["widgets_values"], ["OFF", "JUST", .30, .50, 20, 3, "auto"])
+        self.assertEqual(self.api["51"]["inputs"], {"images": ["35", 0], "mosaic": ["50", 0], "loop": True})
+        self.assertEqual(get(53, "source"), ["51", 1])
+        self.assertEqual(get(52, "images"), ["51", 0])
+        self.assertFalse(self.nodes[35]["outputs"][3]["links"])
+        for key, source in ((34, "51"), (36, "52")):
+            self.assertEqual(get(key, "images"), [source, 0])
             self.assertEqual(get(key, "frame_rate"), ["35", 2])
         self.assertEqual(get(36, "audio"), ["35", 4])
-        self.assertEqual(self.api["47"]["inputs"], {"images": ["35", 0], "audio": ["35", 1],
+        self.assertEqual(self.api["47"]["inputs"], {"images": ["51", 0], "audio": ["35", 1],
                                                     "fps": ["35", 2], "method": ["3", 0]})
         self.assertEqual(get(49, "source"), ["47", 0])
         self.assertEqual(self.nodes[48]["widgets_values"], ["1"])
-        self.assertEqual(self.api["48"]["inputs"], {"images": ["35", 0], "audio": ["47", 1], "fps": ["35", 2]})
+        self.assertEqual(self.api["48"]["inputs"], {"images": ["51", 0], "audio": ["47", 1], "fps": ["35", 2]})
         self.assertEqual(get(34, "audio"), ["48", 0])
         self.assertEqual(get(34, "loop_count"), ["48", 1])
 
@@ -149,10 +157,16 @@ class PerfectGraph(unittest.TestCase):
     def test_batch(self):
         self.assertEqual(resolve_mode(self.api), "bridge")
         self.api["40"]["inputs"].update(method="Sol-Attn2", beta=1.35)
+        self.api["50"]["inputs"].update(mode="Ultra", coverage_preset="SAFE", block_size=32)
         for mode in PERFECT:
             api = build_prompt(self.api, "a.png", "hello", "stem", mode=mode)
             self.assertEqual(api["40"]["inputs"], {"model": ["8", 0], "method": "Sol-Attn2", "beta": 1.35})
             self.assertNotIn("36", api)
+            self.assertNotIn("52", api)
+            self.assertEqual(api["50"], self.api["50"])
+            self.assertEqual(api["51"], self.api["51"])
+            for key in ("34", "47", "48"):
+                self.assertEqual(api[key]["inputs"]["images"], ["51", 0])
             self.assertEqual(api["1"]["inputs"]["image"], "a.png")
             self.assertEqual(api["2"]["inputs"]["prompt"], "hello")
             self.assertEqual(api["34"]["inputs"]["filename_prefix"], "stem_"+mode)
@@ -162,8 +176,20 @@ class PerfectGraph(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolve_mode(self.api, "compare")
 
+    def test_bypassed_filter_is_rejected_but_pre_mosaic_exports_are_supported(self):
+        self.api["50"]["inputs"]["mode"] = "Fast"
+        for key in ("34", "47", "48"):
+            self.api[key]["inputs"]["images"] = ["35", 0]
+        with self.assertRaisesRegex(ValueError, "モザイク"):
+            build_prompt(self.api, "a.png", "hello", "stem")
+        for key in ("50", "51", "52", "53"):
+            del self.api[key]
+        api = build_prompt(self.api, "a.png", "hello", "stem")
+        self.assertEqual(api["34"]["inputs"]["images"], ["35", 0])
+
     def test_compare_sequential_delivery(self):
         self.api["48"]["inputs"]["plays"] = "5"
+        self.api["50"]["inputs"]["mode"] = "Precision"
         self.api["4"]["inputs"]["noise_seed"] = 99
         for mode, order in (("compare_abc", ("bridge", "circular", "time")), ("compare_bc", ("circular", "time"))):
             posted, reports = [], []
@@ -180,14 +206,17 @@ class PerfectGraph(unittest.TestCase):
                 self.assertEqual(path, "/history/job")
                 return {"job": {"status": {"status_str": "success", "completed": True},
                                 "outputs": {"34": {"gifs": [{"type": "output", "filename": "ok.mp4"}]},
-                                            "49": {"text": ["[04 C] check"]}}}}
+                                            "49": {"text": ["[04 C] check"]},
+                                            "53": {"text": ["AutoMosaic Precision · check"]}}}}
 
             rows = [dict(image="demo.png", prompt="test", mode=m) for m in COMPARISONS[mode]]
             run_batch(self.api, rows, "test", lambda i, s, d: reports.append(d) if s == "保存済み" else None,
                       request=request, mode=mode)
             self.assertEqual([resolve_mode(api) for api in posted], list(order))
-            self.assertEqual(reports, ["ok.mp4\n[04 C] check"] * len(order))
+            self.assertEqual(reports, ["ok.mp4\nAutoMosaic Precision · check\n[04 C] check"] * len(order))
             for api in posted:
+                self.assertEqual(api["50"]["inputs"]["mode"], "Precision")
+                self.assertEqual(api["34"]["inputs"]["images"], ["51", 0])
                 self.assertEqual(api["48"]["inputs"]["plays"], "5")
                 self.assertEqual(api["4"]["inputs"]["noise_seed"], 99)
                 self.assertNotIn("36", api)

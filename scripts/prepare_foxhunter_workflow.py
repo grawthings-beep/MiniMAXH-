@@ -19,6 +19,8 @@ EROS = "10Eros_Max_h3_TURBO-hybrid_beta5_w4a8_14gb_optimized.safetensors"
 UPSCALE = "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"
 SOURCE_SILVER = "minimax_h3_ref2v_turbo_silver_dareties_comfy_pruned_v2.safetensors"
 MYSTIC = "MINIMAX/MysticXXX_MMH3-V5-ref2va.safetensors"
+MOSAIC_DEFAULTS = dict(mode="OFF", coverage_preset="JUST", confidence=0.30,
+                       iou_threshold=0.50, block_size=20, max_gap_frames=3, device="auto")
 NEUTRAL_PROMPT = """subject_definitions:
 <Subject 1> is the same character shown in <Picture 1>. Preserve the reference character's face, hairstyle, outfit, proportions, and original rendering style.
 
@@ -95,7 +97,7 @@ def import_workflow(source: Path) -> dict:
         "model_profile": "eros-beta5-w4a8-mystic-v5",
         "gpu_generation_verified": False,
     }
-    return add_generation_attention(add_quality_mode(add_loop(upgrade_quality(workflow))))
+    return add_mosaic(add_generation_attention(add_quality_mode(add_loop(upgrade_quality(workflow)))))
 
 
 def upgrade_quality(workflow):
@@ -360,6 +362,67 @@ def add_generation_attention(workflow):
         nodes[source]["outputs"][0]["links"].append(lid)
     nodes[402]["title"] = "旧Sparse · 生成用Sparse が OFF のときのみ"
     workflow.update(last_node_id=641, last_link_id=82455, revision=workflow["revision"] + 1)
+    return workflow
+
+
+def add_mosaic(workflow):
+    """Filter only finished RGB output, leaving generation and 01 handoff clean."""
+    nodes = {n["id"]: n for n in workflow["nodes"]}
+    links = {e[0]: e for e in workflow["links"]}
+    if max(nodes) != 641 or max(links) != 82455:
+        raise ValueError("Expected the 00 generation attention template")
+
+    def add(key, kind, title, pos, size, outputs, *, mode=0, collapsed=False):
+        node = dict(id=key, type=kind, title=title, pos=pos, size=size, order=len(nodes),
+                    flags={"collapsed": collapsed}, mode=mode, properties={"Node name for S&R": kind},
+                    inputs=[], outputs=[dict(name=name, type=typ, links=[]) for name, typ in outputs],
+                    widgets_values=[])
+        nodes[key] = node
+        workflow["nodes"].append(node)
+        workflow["last_node_id"] = key
+        return node
+
+    def connect(key, name, src, slot=0):
+        output = nodes[src]["outputs"][slot]
+        ports = nodes[key]["inputs"]
+        workflow["last_link_id"] += 1
+        lid = workflow["last_link_id"]
+        workflow["links"].append([lid, src, slot, key, len(ports), output["type"]])
+        output["links"].append(lid)
+        ports.append(dict(name=name, type=output["type"], link=lid))
+
+    settings = add(642, "FoxHunterMosaicSettings", "自動モザイク · 00 プレビュー / 完成版 / 一括",
+                   [4908, 4668], [504, 254], [("mosaic", "FOX_MOSAIC")])
+    settings.update(widgets_values=list(MOSAIC_DEFAULTS.values()), widgets_values_named=MOSAIC_DEFAULTS.copy(),
+                    color="#16433b", bgcolor="#18332f")
+    # Keep the final filter outside the upscale group (Single Pass uses it
+    # too). Other filters belong to the groups that bypass their own savers.
+    for key, src, sinks, label, pos in (
+        (643, 633, (34,), "完成版", [8016, 5244]),
+        (644, 634, (18,), "Preview 1", [4284, 6612]),
+        (645, 635, (134,), "Preview 2", [5136, 6612]),
+        (646, 636, (144,), "Preview 3", [5988, 6612]),
+        # The optional stills have a different source selector. Track once
+        # across its frames, not independently on the two extracted frames.
+        (647, 611, (602, 603), "静止画", [7332, 7116]),
+    ):
+        node = add(key, "FoxHunterMosaic", "モザイク · " + label, pos, [300, 134],
+                   [("images", "IMAGE"), ("report", "STRING")], mode=nodes[src]["mode"], collapsed=key != 643)
+        connect(key, "images", src)
+        connect(key, "mosaic", 642)
+        connect(key, "loop", 630)
+        node["inputs"][-1]["widget"] = {"name": "loop"}
+        node.update(widgets_values=[False], widgets_values_named={"loop": False})
+        for sink in sinks:
+            lid = nodes[sink]["inputs"][0]["link"]
+            assert links[lid][1:] == [src, 0, sink, 0, "IMAGE"]
+            nodes[src]["outputs"][0]["links"].remove(lid)
+            links[lid][1] = key
+            node["outputs"][0]["links"].append(lid)
+    add(649, "PreviewAny", "完成版 · モザイク検出結果 / 保存後に目視確認",
+        [8016, 5448], [552, 310], [("STRING", "STRING")])
+    connect(649, "source", 643, 1)
+    workflow["revision"] += 1
     return workflow
 
 

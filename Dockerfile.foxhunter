@@ -73,6 +73,11 @@ COPY --from=sol2 /out/foxhunter_sol2/ /opt/ComfyUI/foxhunter_sol2/
 # Bind the exported C signatures without initializing a GPU or invoking nvcc.
 RUN PYTHONPATH="${COMFYUI_ROOT}" python -c 'from foxhunter_sol2 import load, attention, api; assert callable(load) and callable(attention); [api.library(name) for name in ("prep", "core", "dense_core")]'
 
+# The optional mosaic subprocess alone adds /opt/fox-mosaic to PYTHONPATH.
+COPY scripts/install_foxhunter_mosaic.sh /opt/minimax-h3/scripts/install_foxhunter_mosaic.sh
+RUN --mount=type=tmpfs,target=/tmp/foxhunter-git \
+    bash /opt/minimax-h3/scripts/install_foxhunter_mosaic.sh
+
 COPY . /opt/minimax-h3
 RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \
     chmod +x /opt/minimax-h3/scripts/*.sh \
@@ -107,6 +112,9 @@ RUN --mount=type=tmpfs,target=/opt/ComfyUI/user/default/workflows \
       /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
     && test -f "${COMFYUI_ROOT}/user/default/workflows/03A_FoxHunter_Anime_Studio_I2V.json" \
     && test -f "${COMFYUI_ROOT}/user/default/workflows/03B_FoxHunter_Anime_Studio_R2V.json" \
+    && ACCEPT_MINIMAX_H3_LICENSE=1 MINIMAX_H3_LICENSEE_IN_APPLICABLE_TERRITORY=1 \
+      H3_FOXHUNTER_MODE=mosaic MINIMAX_H3_ENTRYPOINT_SMOKE=1 /opt/minimax-h3/scripts/entrypoint_foxhunter.sh \
+    && grep -Fq 'FoxHunterMosaicVideo' "${COMFYUI_ROOT}/user/default/workflows/05_FoxHunter_AutoMosaic.json" \
     && /opt/minimax-h3/scripts/smoke_foxhunter_nodes.sh
 
 EXPOSE 8188

@@ -3,7 +3,8 @@
 This avoids installing the entire Easy-Use pack (and its unrelated diffusion
 dependencies) into the isolated FoxFur container.
 """
-from .extend import FoxHunterAppendVideo, FoxHunterVideoTail, FoxHunterExtendPlan, FoxHunterExtendSelect
+from .extend import (FoxHunterAppendVideo, FoxHunterVideoTail, FoxHunterExtendPlan,
+                     FoxHunterExtendSelect, FoxHunterGuidePreview)
 from .linear import FoxHunterLinearProfile, FoxHunterLinearReference, FoxHunterLinearFinish, FoxHunterLinearDecode
 from .handoff import FoxHunterMotionContext, FoxHunterSaveTail, FoxHunterRefineContext
 from .loop_guide import FoxHunterLoopToggle, FoxHunterLoopGuide
@@ -18,6 +19,8 @@ from .perfect_speed import FoxHunterLoopPreset, FoxHunterLoopFinishPlan
 from .perfect_accel import FoxHunterFinishAttention
 from .perfect_attention import FoxHunterLoopAttention
 from .perfect_sol2 import FoxHunterGenerationAttention, FoxHunterSeedAttention
+from .mosaic import FoxHunterMosaic, FoxHunterMosaicPreview, FoxHunterMosaicSettings
+from .mosaic_video import FoxHunterMosaicVideo
 from .refine import FoxHunterRefineSigmas, FoxHunterUpscaleChoice, FoxHunterUpscale
 from .swap import FoxHunterSwapClip, FoxHunterSwapPrompt
 
@@ -71,6 +74,7 @@ NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
                        "FoxHunterMotionContext": FoxHunterMotionContext,
                        "FoxHunterExtendPlan": FoxHunterExtendPlan,
                        "FoxHunterExtendSelect": FoxHunterExtendSelect,
+                       "FoxHunterGuidePreview": FoxHunterGuidePreview,
                        "FoxHunterRefineContext": FoxHunterRefineContext,
                        "FoxHunterSaveTail": FoxHunterSaveTail,
                        "FoxHunterLoopToggle": FoxHunterLoopToggle,
@@ -93,6 +97,10 @@ NODE_CLASS_MAPPINGS = {"easy seed": FoxEasySeed, "easy ifElse": FoxEasyIfElse,
                        "FoxHunterLoopAttention": FoxHunterLoopAttention,
                        "FoxHunterGenerationAttention": FoxHunterGenerationAttention,
                        "FoxHunterSeedAttention": FoxHunterSeedAttention,
+                       "FoxHunterMosaicSettings": FoxHunterMosaicSettings,
+                       "FoxHunterMosaic": FoxHunterMosaic,
+                       "FoxHunterMosaicPreview": FoxHunterMosaicPreview,
+                       "FoxHunterMosaicVideo": FoxHunterMosaicVideo,
                        "FoxHunterRefineSigmas": FoxHunterRefineSigmas,
                        "FoxHunterUpscaleChoice": FoxHunterUpscaleChoice,
                        "FoxHunterUpscale": FoxHunterUpscale,

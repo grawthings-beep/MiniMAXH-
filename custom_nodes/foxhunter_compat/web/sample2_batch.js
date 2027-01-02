@@ -29,6 +29,14 @@ function showBatch() {
         if (node.mode === 2) setting = "無効";
         note.textContent = "00 本生成（Preview #2）：" + setting + "。全件で #641 の設定を使います。仕上げは別設定です。";
     }
+    const panel = app.graph?.getNodeById(dialog.dataset.workflow === "04" ? 50 : 642);
+    const mosaic = dialog.querySelector(".fox-mosaic");
+    mosaic.hidden = panel?.type !== "FoxHunterMosaicSettings";
+    if (!mosaic.hidden) {
+        const get = name => panel.widgets?.find(w => w.name === name)?.value;
+        const setting = get("mode") === "OFF" ? "OFF" : [get("mode"), get("coverage_preset")].join(" / ");
+        mosaic.textContent = "全件の自動モザイク（#" + panel.id + "）：" + setting + "。検出漏れがないか保存後に目視確認してください。";
+    }
     if (!dialog.open) dialog.showModal();
 }
 
@@ -126,6 +134,11 @@ function openBatch() {
             if (!perfect && (!graph["133:129"] || !graph["135:26"] || !graph["604"])) {
                 throw new Error("FoxHunterの Preview #2 と Final Upscale Pass をON、Single PassをOFFにしてください。");
             }
+            // A bypassed settings node can disappear entirely from the API prompt.
+            const panel = workflow?.nodes?.find(n => n.type === "FoxHunterMosaicSettings");
+            if (panel && (graph[panel.id]?.class_type !== panel.type || !graph[panel.id].inputs?.mode)) {
+                throw new Error("モザイク設定を確認してください。無効にする場合はバイパスではなく OFF を選んでください。");
+            }
             let selected = mode.value;
             if (!perfect && selected === "auto") {
                 // Virtual links may hide either control in the API export.
@@ -161,7 +174,9 @@ function openBatch() {
     };
     const attention = el("p");
     attention.className = "fox-seed-attention";
-    dialog.append(title, help, attention, modeLabel, add, list, start, last, close, status);
+    const mosaic = el("p");
+    mosaic.className = "fox-mosaic";
+    dialog.append(title, help, attention, mosaic, modeLabel, add, list, start, last, close, status);
     document.body.append(dialog); showBatch();
 }
 
